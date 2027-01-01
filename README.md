@@ -5,6 +5,7 @@ Dizionario italiano-giapponese con accento tonale e pronuncia audio. Sito static
 - **Ricerca** in italiano (anche con articoli, plurali, accenti mancanti o refusi), kanji, kana e rōmaji. Circa 35.000 voci italiane.
 - **Accento**: altezza disegnata mora per mora, tipo (平板, 頭高, 中高, 尾高) e varianti. Gli accenti non attestati sono segnalati come «stimati».
 - **Audio** normale, lento e con la particella が. Le parole più usate sono registrate con la voce neurale VOICEVOX:九州そら, le altre sintetizzate nel browser. In entrambi i casi l'intonazione è imposta dai dati, quindi corrisponde al disegno. Si può scegliere anche la voce giapponese del dispositivo, se c'è.
+- **Elenco** di tutte le voci per lettera, con filtro parole o espressioni.
 - **Preferiti e ricerche recenti**, salvati solo nel browser.
 
 ## Avvio

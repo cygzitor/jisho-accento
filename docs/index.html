@@ -15,6 +15,7 @@
   <div class="wrap">
     <nav>
       <a class="brand" href="#inizio" id="brand">Jisho Accento <span lang="ja">辞書</span></a>
+      <a href="#elenco">Elenco</a>
       <a href="#guida">Guida</a>
       <a href="#preferiti" id="favlink">Preferiti</a>
     </nav>
@@ -36,6 +37,13 @@
       <label for="voice">Voce</label>
       <select id="voice"></select>
     </div>
+    <section id="index" hidden>
+      <h2>Elenco di parole ed espressioni</h2>
+      <div id="kinds" class="seg" role="group" aria-label="Tipo di voce"></div>
+      <div id="letters" class="letters" role="group" aria-label="Lettera iniziale"></div>
+      <div id="prefixes" class="letters small" role="group" aria-label="Prime due lettere"></div>
+      <p id="count" role="status"></p>
+    </section>
     <section id="results"></section>
     <button type="button" id="more" hidden>Mostra altri risultati</button>
 

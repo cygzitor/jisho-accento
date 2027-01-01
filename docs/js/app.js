@@ -1,5 +1,5 @@
 import { TYPES, accentType, pitchPattern, splitMorae } from './kana.js';
-import { createDictionary } from './search.js';
+import { KINDS, createDictionary, initial } from './search.js';
 import { play, playDevice, deviceVoices, isRecorded, loadRecorded, preload } from './audio.js';
 
 const $ = id => document.getElementById(id);
@@ -8,12 +8,13 @@ const store = {
   get: (k, d) => { try { return JSON.parse(localStorage.getItem('jisho.' + k)) ?? d; } catch { return d; } },
   set: (k, v) => { try { localStorage.setItem('jisho.' + k, JSON.stringify(v)); } catch { /* memoria non disponibile */ } },
 };
-const PAGE = 20;
+const PAGE = 20, INDEX_PAGE = 150;
 const EXAMPLES = ['ciao', 'grazie', 'acqua', 'mangiare', 'Giappone', 'ありがとう', 'sakura'];
 const SPEAKER = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM15.5 9a4 4 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/></svg>';
 const STAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 2.7 5.7 6.3.8-4.6 4.3 1.2 6.2L12 17l-5.6 3 1.2-6.2L3 9.5l6.3-.8z"/></svg>';
 
-let dict, view = [], shown = 0;
+let dict, view = [], shown = 0, page = PAGE;
+const browse = { kind: 'tutte', letter: 'a', prefix: '' };
 let favorites = store.get('preferiti', []);
 let recent = store.get('recenti', []);
 const chosen = new Map(); // termine → variante di accento scelta
@@ -94,24 +95,55 @@ function reverseHtml(t) {
 // ---------- Viste ----------
 
 function showMore() {
-  const html = view.slice(shown, shown + PAGE).map(v => v.title ? `<h2>${esc(v.title)}</h2>` : v.html()).join('');
+  const html = view.slice(shown, shown + page).map(v => v.title ? `<h2>${esc(v.title)}</h2>` : v.html()).join('');
   $('results').insertAdjacentHTML('beforeend', html);
-  shown += PAGE;
+  shown += page;
   $('more').hidden = shown >= view.length;
 }
 
-function setView(items, status) {
-  view = items; shown = 0;
+function setView(items, status, size = PAGE) {
+  view = items; shown = 0; page = size;
   $('results').textContent = '';
   $('status').textContent = status;
   showMore();
 }
 
+function rowHtml(w) {
+  const t = dict.terms[w.senses[0].terms[0].t];
+  return `<button type="button" class="row" data-q="${esc(w.it)}"><b>${esc(w.it)}</b>
+    <span lang="ja">${esc(t.ja)}</span><span class="romaji">${esc(t.romaji)}</span></button>`;
+}
+
+function renderIndex() {
+  const num = n => n.toLocaleString('it', { useGrouping: 'always' });
+  const pill = (attr, value, on, label, off) =>
+    `<button type="button" data-${attr}="${esc(value)}" aria-pressed="${on}"${off ? ' disabled' : ''}>${esc(label)}</button>`;
+  const all = dict.alphabetical.filter(KINDS[browse.kind]);
+  const byLetter = Map.groupBy ? Map.groupBy(all, w => initial(w.key))
+    : all.reduce((m, w) => m.set(initial(w.key), [...(m.get(initial(w.key)) ?? []), w]), new Map());
+  const inLetter = byLetter.get(browse.letter) ?? [];
+  const two = w => w.key.slice(0, 2).trim();
+  const prefixes = browse.letter === '#' ? [] : [...new Set(inLetter.map(two))].filter(p => /^[a-z]{2}$/.test(p)).sort();
+  if (!prefixes.includes(browse.prefix)) browse.prefix = '';
+  const list = browse.prefix ? inLetter.filter(w => two(w) === browse.prefix) : inLetter;
+  $('kinds').innerHTML = Object.keys(KINDS).map(k => pill('kind', k, k === browse.kind, k[0].toUpperCase() + k.slice(1))).join('');
+  $('letters').innerHTML = [...'abcdefghijklmnopqrstuvwxyz', ...(byLetter.has('#') ? ['#'] : [])]
+    .map(l => pill('letter', l, l === browse.letter, l === '#' ? '0-9' : l.toUpperCase(), !byLetter.has(l))).join('');
+  $('prefixes').innerHTML = prefixes.length > 1
+    ? [pill('prefix', '', !browse.prefix, 'Tutte'), ...prefixes.map(p => pill('prefix', p, p === browse.prefix, p[0].toUpperCase() + p[1]))].join('') : '';
+  $('count').textContent = `${num(list.length)} voci su ${num(all.length)}. Tocca una voce per vedere l’accento e ascoltarla.`;
+  setView(list.map(w => ({ html: () => rowHtml(w) })), '', INDEX_PAGE);
+}
+
 function render() {
   if (!dict) return;
   const q = $('q').value.trim(), favs = !q && location.hash === '#preferiti';
+  const index = !q && location.hash === '#elenco';
   $('clear').hidden = !$('q').value;
-  document.body.classList.toggle('searching', !!q || favs);
+  document.body.classList.toggle('searching', !!q || favs || index);
+  $('index').hidden = !index;
+  $('results').classList.toggle('rows', index);
+  if (index) return renderIndex();
   if (favs) {
     const ws = favorites.map(f => dict.word(f)).filter(Boolean);
     return setView(ws.map(w => ({ html: () => wordHtml(w) })),
@@ -214,6 +246,14 @@ document.addEventListener('click', e => {
       r.querySelector('.kind').innerHTML = kindHtml(t);
     });
   } else if (b.dataset.q) search(b.dataset.q);
+  else if (b.closest('#index')) {
+    const group = b.parentElement.id;
+    if (b.dataset.kind) browse.kind = b.dataset.kind;
+    else if (b.dataset.letter) { browse.letter = b.dataset.letter; browse.prefix = ''; $('prefixes').scrollLeft = 0; }
+    else browse.prefix = b.dataset.prefix;
+    renderIndex();
+    $(group).querySelector('[aria-pressed=true]')?.focus({ preventScroll: true }); // i pulsanti sono stati ridisegnati
+  }
   else if (b.dataset.tile) {
     const [kana, accent, text] = b.dataset.tile.split('|');
     listen(b, [{ kana, accent: +accent }], text, 1);

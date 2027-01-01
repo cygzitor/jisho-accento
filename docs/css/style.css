@@ -114,3 +114,23 @@ footer p:last-child { margin: 0 }
 
 .error { color: var(--red); font-size: 15px; align-self: center }
 .synthetic { color: var(--soft); font-size: 14px; align-self: center }
+
+.seg, .letters { display: flex; flex-wrap: wrap; gap: 6px; margin: 14px 0 }
+.seg button, .letters button { min-width: 44px; min-height: 44px; padding: 0 12px; border: 1.5px solid var(--rule); border-radius: 10px; background: none; font-weight: 700 }
+.seg button { border-radius: 22px; padding: 0 18px }
+.letters.small button { border-color: transparent; background: var(--pale); font-weight: 500 }
+.letters:empty { display: none }
+#index button[aria-pressed=true] { background: var(--btn); border-color: var(--btn); color: var(--on-btn) }
+#index button:disabled { opacity: .35; cursor: default }
+.rows { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); column-gap: 32px }
+.row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 14px; align-items: baseline; text-align: start; padding: 10px 4px; border: 0; border-bottom: 1px solid var(--rule); background: none; overflow-wrap: anywhere }
+.row:hover { background: var(--pale) }
+.row b { grid-row: span 2 }
+.row .romaji { font-size: 14px }
+@media (max-width: 620px) {
+  nav { gap: 14px }
+  .brand { white-space: nowrap; font-size: 18px }
+  .brand span { display: none }
+  .letters { flex-wrap: nowrap; overflow-x: auto; margin-inline: -16px; padding: 3px 16px }
+  .letters button { flex: none }
+}

@@ -22,6 +22,16 @@ export function oneEdit(a, b) {
     || (x[0] === y[1] && x[1] === y[0] && x.slice(2) === y.slice(2));
 }
 
+const collator = new Intl.Collator('it');
+/** Prima lettera dell'elenco: a-z, oppure # per cifre e altri simboli. */
+export const initial = key => /^[a-z]/.test(key) ? key[0] : '#';
+/** Filtri dell'elenco. Un'espressione ha più di una parola: «a casa mia», «d'accordo». */
+export const KINDS = {
+  tutte: () => true,
+  parole: w => !/[\s']/.test(w.key),
+  espressioni: w => /[\s']/.test(w.key),
+};
+
 export function createDictionary(data) {
   const words = data.words.map(([it, senses], id) => ({
     id, it, key: fold(it),
@@ -74,8 +84,11 @@ export function createDictionary(data) {
       .map(([, t]) => t);
   }
 
+  let sorted;
   return {
     words, terms,
+    /** Tutte le voci in ordine alfabetico. */
+    get alphabetical() { return sorted ??= [...words].sort((a, b) => collator.compare(a.it, b.it)); },
     word: it => byKey.get(fold(it))?.find(w => w.it === it),
     search(query) {
       if (JAPANESE.test(query)) return { words: [], hint: '', terms: searchJapanese(query) };
