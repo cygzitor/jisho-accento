@@ -21,7 +21,6 @@ import multiprocessing as mp
 import re
 import subprocess
 import wave
-from collections import defaultdict
 from pathlib import Path
 
 import numpy as np
@@ -38,9 +37,9 @@ VOWELS = {
 VOWEL_OF = {c: v for v, cs in VOWELS.items() for c in cs}
 # Le condizioni della voce escludono gli usi contrari al buon costume: le parole volgari,
 # offensive o sessuali restano alla sintesi nel browser.
-UNFIT = re.compile("くそ|クソ|糞|ちんこ|ちんちん|チンコ|チンポ|ちんぽ|まんこ|マンコ|おまんこ|ファック|セックス|性交|性器|性行為|陰茎|陰部|陰嚢|陰唇|"
-                   "陰核|睾丸|膣|ペニス|ヴァギナ|バギナ|クリトリス|肛門|けつの穴|ケツ|おっぱい|乳房|乳首|巨乳|射精|精液|勃起|オナニー|自慰|手淫|フェラ|"
-                   "クンニ|オーガズム|売春|売女|娼|淫|ポルノ|エロ|ヌード|強姦|レイプ|近親相姦|獣姦|小児性愛|ホモ|オカマ|おかま|ビッチ|あばずれ|尻軽|"
+UNFIT = re.compile("くそ(?!び)|(?<![エキサ])クソ|糞|ちんこ|ちんちん|(?<![カパッ])チンコ|チンポ|ちんぽ|まんこ|マンコ|おまんこ|ファック(?!ス)|セックス|性交|性器|性行為|陰茎|陰部|陰嚢|陰唇|"
+                   "陰核|睾丸|膣|ペニス|ヴァギナ|バギナ|クリトリス|肛門|けつの穴|(?<!バ)ケツ|おっぱい|乳房|乳首|巨乳|射精|精液|勃起|オナニー|自慰|手淫|(?<!カ)フェラ(?!ー[ラリ])|"
+                   "クンニ|オーガズム|売春|売女|娼|淫|ポルノ|(?<![イピ])エロ|ヌード(?!ル)|強姦|レイプ|近親相姦|獣姦|小児性愛|ホモ|オカマ|おかま|ビッチ|あばずれ|尻軽|"
                    "やりまん|ヤリマン|アナル|コンドーム|乱交|痴漢|変態|畜生|黒んぼ|ニグロ|ニガー|キチガイ|気違い")
 SUBST = {"ヂ": "ジ", "ヅ": "ズ", "ヲ": "オ"}
 
@@ -118,10 +117,9 @@ def respects(moras, accent):
     return not high or not low or p[high[-1]] - p[low[0]] > 3.4 * ST
 
 
-def unfit(term, uses):
+def unfit(term):
     info = term[6] or {}
-    return bool(UNFIT.search(term[0]) or {"volgare", "offensivo"} & set(info.get("u", []))
-                or any(re.search(r"volgar|vulgar|spregiativ|\b(cazz|fott|merd|stronz|puttan|troia|figa\b|scopare)", u.lower()) for u in uses))
+    return bool(UNFIT.search(term[0]) or {"volgare", "offensivo"} & set(info.get("u", [])))
 
 
 def choose(limit):
@@ -129,12 +127,7 @@ def choose(limit):
     from wordfreq import top_n_list
     data = json.loads((ROOT / "docs/data/dizionario.json").read_text(encoding="utf-8"))
     terms, words = data["terms"], {}
-    uses = defaultdict(list)
-    for it, senses in data["words"]:
-        for _, note, ts in senses:
-            for t, n in ts:
-                uses[t] += [it, note, n or ""]
-    bad = {key_of(list(zip((t[3] or to_kata(t[1])).split("/"), t[2]))) for i, t in enumerate(terms) if unfit(t, uses[i])}
+    bad = {key_of(list(zip((t[3] or to_kata(t[1])).split("/"), t[2]))) for t in terms if unfit(t)}
     for it, senses in data["words"]:
         words.setdefault(it.lower(), senses)
     curated = json.loads((ROOT / "tools/integrazioni.json").read_text(encoding="utf-8"))
