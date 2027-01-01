@@ -111,6 +111,7 @@ async function start(url, mine, rate = 1) {
     player.onended = done;
     player.onerror = () => fail(player.error ?? new Error('riproduzione'));
   });
+  ended.catch(() => {}); // se play() fallisce, l'errore arriva già da lì
   try {
     await player.play();
   } catch (e) {
