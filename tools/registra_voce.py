@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
-"""Registra con VOICEVOX le parole più usate in docs/audio/voce/.
+"""Registra con VOICEVOX le parole del dizionario in docs/audio/voce/.
 
-  python3 tools/registra_voce.py DIR_VOICEVOX [--termini 4000] [--processi 4] [--limite N]
+  python3 tools/registra_voce.py DIR_VOICEVOX [--termini N] [--processi 4] [--limite N]
+  python3 tools/registra_voce.py DIR_VOICEVOX --frasi     (frasi di esempio, in docs/audio/frasi/)
 
 DIR_VOICEVOX contiene libvoicevox_onnxruntime.so*, il dizionario open_jtalk_dic_utf_8*
 e 2.vvm (九州そら). Servono anche: voicevox_core, wordfreq, numpy, ffmpeg.
-Le registrazioni già presenti non vengono rifatte. L'elenco finale è docs/audio/voce.json.
+Senza --termini registra tutto, dalle parole più usate alle più rare; poi le coniugazioni
+elencate in tools/coniugazioni.json (le scrive tools/coniugazioni.mjs).
+Le registrazioni già presenti non vengono rifatte. L'elenco finale è docs/audio/voce.bin: gli identificativi a 32 bit, in ordine.
 
 L'accento è imposto: la notazione fissa il nucleo, poi enforce() corregge le altezze
 che contraddicono il disegno (la voce tende a scendere con una mora di ritardo).
@@ -18,6 +21,7 @@ import multiprocessing as mp
 import re
 import subprocess
 import wave
+from collections import defaultdict
 from pathlib import Path
 
 import numpy as np
@@ -32,6 +36,12 @@ VOWELS = {
     "オ": "オコソトノホモヨロヲゴゾドボポォョ",
 }
 VOWEL_OF = {c: v for v, cs in VOWELS.items() for c in cs}
+# Le condizioni della voce escludono gli usi contrari al buon costume: le parole volgari,
+# offensive o sessuali restano alla sintesi nel browser.
+UNFIT = re.compile("くそ|クソ|糞|ちんこ|ちんちん|チンコ|チンポ|ちんぽ|まんこ|マンコ|おまんこ|ファック|セックス|性交|性器|性行為|陰茎|陰部|陰嚢|陰唇|"
+                   "陰核|睾丸|膣|ペニス|ヴァギナ|バギナ|クリトリス|肛門|けつの穴|ケツ|おっぱい|乳房|乳首|巨乳|射精|精液|勃起|オナニー|自慰|手淫|フェラ|"
+                   "クンニ|オーガズム|売春|売女|娼|淫|ポルノ|エロ|ヌード|強姦|レイプ|近親相姦|獣姦|小児性愛|ホモ|オカマ|おかま|ビッチ|あばずれ|尻軽|"
+                   "やりまん|ヤリマン|アナル|コンドーム|乱交|痴漢|変態|畜生|黒んぼ|ニグロ|ニガー|キチガイ|気違い")
 SUBST = {"ヂ": "ジ", "ヅ": "ズ", "ヲ": "オ"}
 
 
@@ -108,16 +118,29 @@ def respects(moras, accent):
     return not high or not low or p[high[-1]] - p[low[0]] > 3.4 * ST
 
 
+def unfit(term, uses):
+    info = term[6] or {}
+    return bool(UNFIT.search(term[0]) or {"volgare", "offensivo"} & set(info.get("u", []))
+                or any(re.search(r"volgar|vulgar|spregiativ|\b(cazz|fott|merd|stronz|puttan|troia|figa\b|scopare)", u.lower()) for u in uses))
+
+
 def choose(limit):
     """Traduzioni principali delle parole italiane in ordine di frequenza d'uso."""
     from wordfreq import top_n_list
     data = json.loads((ROOT / "docs/data/dizionario.json").read_text(encoding="utf-8"))
     terms, words = data["terms"], {}
+    uses = defaultdict(list)
+    for it, senses in data["words"]:
+        for _, note, ts in senses:
+            for t, n in ts:
+                uses[t] += [it, note, n or ""]
+    bad = {key_of(list(zip((t[3] or to_kata(t[1])).split("/"), t[2]))) for i, t in enumerate(terms) if unfit(t, uses[i])}
     for it, senses in data["words"]:
         words.setdefault(it.lower(), senses)
     curated = json.loads((ROOT / "tools/integrazioni.json").read_text(encoding="utf-8"))
     order = list(curated) + [w for w in top_n_list("it", 60000) if w not in curated]
-    chosen, seen = [], set()
+    order += [w for w in words if w not in set(order)]
+    chosen, seen, last = [], set(), []
 
     def add(phrases):
         k = key_of(phrases)
@@ -129,19 +152,29 @@ def choose(limit):
         add([("ハシガ", a)])
     picked = set()
     for it in order:
-        for pos, _, ts in words.get(it, [])[:3]:
-            for t, _ in ts[:4 if it in curated else 2]:
+        for pos, _, ts in (words.get(it, [])[:3] if limit else words.get(it, [])):
+            for t, _ in ts[:4 if it in curated else 2] if limit else ts:
                 if t in picked:
                     continue
                 picked.add(t)
                 ja, reading, accents, pron, *_ = terms[t]
                 phrases = list(zip((pron or reading and to_kata(reading)).split("/"), accents))
+                if key_of(phrases) in bad:
+                    continue
                 add(phrases)
                 noun = re.match(r"nome|pronome", data["pos"][pos])
                 if noun and len(phrases) == 1 and not re.search(r"[のなにで]$", ja) and ja[0] != "〜":
-                    add([(phrases[0][0] + "ガ", phrases[0][1])])
-        if len(picked) >= limit:
+                    ga = [(phrases[0][0] + "ガ", phrases[0][1])]
+                    if len(picked) < 6000:
+                        add(ga)
+                    else:
+                        last.append(ga)
+        if limit and len(picked) >= limit:
             break
+    for p in json.loads((ROOT / "tools/coniugazioni.json").read_text()) if not limit else []:
+        add([tuple(x) for x in p])
+    for p in last:  # le forme con «ga» delle parole meno comuni vengono per ultime
+        add(p)
     return chosen
 
 
@@ -178,43 +211,89 @@ def record(phrases):
             if not respects(ap.moras, accent):
                 return key, "intonazione non conforme"
         q.accent_phrases = aps
-        with wave.open(io.BytesIO(_synth.synthesis(q, STYLE))) as w:
-            rate = w.getframerate()
-            x = np.frombuffer(w.readframes(w.getnframes()), "<i2").astype(float)
-        if abs(x).max() < 500:
-            return key, "muto"
-        x = (x * 0.85 * 32767 / abs(x).max()).astype("<i2")
-        tmp = path.with_suffix(".part")
-        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "s16le", "-ar", str(rate), "-ac", "1", "-i", "-",
-                        "-map_metadata", "-1", "-b:a", "40k", "-f", "mp3", str(tmp)], input=x.tobytes(), check=True)
-        tmp.rename(path)
-        return key, None
+        return key, save(q, path)
     except Exception as e:  # una parola non pronunciabile non ferma le altre
         return key, f"{type(e).__name__}: {e}".splitlines()[0][:160]
+
+
+def save(q, path):
+    """Sintetizza, uniforma il volume e scrive l'mp3. Restituisce l'errore, se c'è."""
+    with wave.open(io.BytesIO(_synth.synthesis(q, STYLE))) as w:
+        rate = w.getframerate()
+        x = np.frombuffer(w.readframes(w.getnframes()), "<i2").astype(float)
+    if abs(x).max() < 500:
+        return "muto"
+    x = (x * 0.85 * 32767 / abs(x).max()).astype("<i2")
+    tmp = path.with_suffix(".part")
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "s16le", "-ar", str(rate), "-ac", "1", "-i", "-",
+                    "-map_metadata", "-1", "-b:a", "32k", "-f", "mp3", str(tmp)], input=x.tobytes(), check=True)
+    tmp.rename(path)
+
+
+def record_sentence(item):
+    """Una frase intera, con l'intonazione naturale della voce."""
+    number, text = item
+    path = OUT.parent / "frasi" / f"{number}.mp3"
+    if path.exists():
+        return number, None
+    try:
+        q = _synth.create_audio_query(text, STYLE)
+        q.speed_scale, q.pre_phoneme_length, q.post_phoneme_length = 0.92, 0.06, 0.12
+        return number, save(q, path)
+    except Exception as e:
+        return number, f"{type(e).__name__}: {e}".splitlines()[0][:160]
+
+
+def record_sentences(folder, processes):
+    (OUT.parent / "frasi").mkdir(exist_ok=True)
+    todo = [(s[2], re.sub(r"\[[^\]]*\]", "", s[0]))
+            for s in json.loads((ROOT / "docs/data/esempi.json").read_text(encoding="utf-8"))["frasi"]]
+    failed = []
+    with mp.get_context("spawn").Pool(processes, start, (folder,)) as pool:
+        for i, (n, error) in enumerate(pool.imap_unordered(record_sentence, todo, chunksize=4), 1):
+            if error:
+                failed.append((n, error))
+            if i % 1000 == 0:
+                print(f"{i}/{len(todo)} frasi, errori {len(failed)}", flush=True)
+    print(f"frasi {len(todo) - len(failed)}, errori {failed[:20]}")
+
+
+def write_index(ids):
+    (ROOT / "docs/audio/voce.bin").write_bytes(np.array(sorted({int(i, 16) for i in ids}), "<u4").tobytes())
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("voicevox")
-    ap.add_argument("--termini", type=int, default=4000)
+    ap.add_argument("--termini", type=int, default=0, help="0 = tutti")
     ap.add_argument("--processi", type=int, default=4)
     ap.add_argument("--limite", type=int, default=0, help="registra solo le prime N (prova)")
+    ap.add_argument("--frasi", action="store_true", help="registra le frasi di esempio")
     a = ap.parse_args()
+    if a.frasi:
+        return record_sentences(a.voicevox, a.processi)
     OUT.mkdir(parents=True, exist_ok=True)
     todo = choose(a.termini)
     print(f"{len(todo)} registrazioni previste", flush=True)
-    ids = {}
-    for p in todo:
+    ids, clash = {}, set()
+    for p in todo[:a.limite] if a.limite else todo:
         other = ids.setdefault(file_id(key_of(p)), key_of(p))
-        assert other == key_of(p), f"collisione: {other} / {key_of(p)}"
+        if other != key_of(p):
+            clash.add(key_of(p))
+    # Chi arriva secondo resta alla sintesi: la chiave va aggiunta a CLASH in docs/js/audio.js.
+    print("collisioni:", sorted(clash), flush=True)
+    todo = [p for p in todo if key_of(p) not in clash]
     todo = todo[:a.limite] if a.limite else todo
     done, failed = [], []
     with mp.get_context("spawn").Pool(a.processi, start, (a.voicevox,)) as pool:
         for i, (key, error) in enumerate(pool.imap_unordered(record, todo, chunksize=4), 1):
             (failed if error else done).append((key, error) if error else file_id(key))
-            if i % 250 == 0:
+            if i % 1000 == 0:
                 print(f"{i}/{len(todo)}, errori {len(failed)}", flush=True)
-    (ROOT / "docs/audio/voce.json").write_text(json.dumps(sorted(done), separators=(",", ":")))
+    write_index(done)
+    if not a.limite and not a.termini:  # via i file che non servono più
+        for old in {p.stem for p in OUT.glob("*.mp3")} - set(done):
+            (OUT / f"{old}.mp3").unlink()
     print(f"fatte {len(done)}, errori {len(failed)}")
     for key, error in failed[:60]:
         print("  ", key, error)

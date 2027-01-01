@@ -2,15 +2,17 @@
 """Costruisce docs/data/dizionario.json.
 
   pip install pyopenjtalk-plus
-  python3 tools/build_data.py DIR_IT_JA ACCENTS_TXT
+  python3 tools/build_data.py DIR_IT_JA ACCENTS_TXT JMDICT_JSON KANJIDB_SQLITE
 
 DIR_IT_JA   pacchetto npm @langle/it-ja estratto (dict-1.json, dict-2.json)
 ACCENTS_TXT accents.txt di Kanjium (parola, lettura, accento)
+JMDICT_JSON jmdict-eng-*.json di jmdict-simplified; KANJIDB_SQLITE data/kanjidb.sqlite di Kanjium
 
 Formato di uscita:
   pos:   elenco delle categorie grammaticali
-  terms: [scrittura, lettura, accenti, pronuncia|0, attestato 0/1, varianti|0]
+  terms: [scrittura, lettura, accenti, pronuncia|0, attestato 0/1, varianti|0, info|0]
          "accenti" ha un numero per frase accentuale; lettura e pronuncia
+         info = {j: livello JLPT, u: [registri], k: classe del verbo} (vedi info_parole.py);
          separano le frasi con "/"; nella pronuncia ’ segue una mora desonorizzata
   words: [italiano, [[pos, nota, [[indice termine, nota giapponese|0], ...]], ...]]
 """
@@ -22,6 +24,8 @@ from collections import defaultdict
 from pathlib import Path
 
 import pyopenjtalk
+
+from info_parole import Info
 
 ROOT = Path(__file__).resolve().parent.parent
 POS = {
@@ -100,8 +104,11 @@ def analyse(term, accents):
     hint = re.search(r"\{(.+)\}", term)
     if hint:  # lettura imposta a mano: 縁{ふち}
         term, reading = term[:hint.start()].lstrip("〜"), kata(hint[1])
-        known = accents[term][reading]
+        known = accents.get(term, {}).get(reading)
         pron = "".join(w["pron"] for w in pyopenjtalk.run_frontend(hint[1]) if w["mora_size"] > 0)
+        if not known:
+            guess = min(sum(w["acc"] for w in pyopenjtalk.run_frontend(hint[1])[:1]), len(morae(reading)))
+            return finish([(reading, pron, guess)], False, [])
         return finish([(reading, pron, known[0])], True, known[1:])
     term = term.lstrip("〜")
     njd = [w for w in pyopenjtalk.run_frontend(term.replace("・", "").replace(" ", "")) if w["mora_size"] > 0]
@@ -169,13 +176,14 @@ def finish(phrases, attested, others):
     return "/".join(rs), "/".join(ps), [a for *_, a in phrases], attested, others
 
 
-def main(src, accents_path):
+def main(src, accents_path, jmdict, kanjidb):
     raw = {}
     for name in ("dict-1.json", "dict-2.json"):
         raw.update(json.loads((Path(src) / name).read_text(encoding="utf-8")))
     extra = json.loads((ROOT / "tools/integrazioni.json").read_text(encoding="utf-8"))
     raw.update({k: [[[p, g] for p, g in v], 9] for k, v in extra.items()})
     accents = load_accents(accents_path)
+    info = Info(jmdict, kanjidb)
 
     terms, index, words, pos_list = [], {}, [], []
     skipped = 0
@@ -190,7 +198,8 @@ def main(src, accents_path):
                 # Le parole scritte in katakana restano in katakana anche nella lettura.
                 show = reading if re.fullmatch(r"[ァ-ヺー・ ]+", t) else hira(reading)
                 index[t] = len(terms)
-                terms.append([re.sub(r"\{.*\}", "", t), show, acc, 0 if pron == reading else pron, int(ok), others or 0])
+                terms.append([re.sub(r"\{.*\}", "", t), show, acc, 0 if pron == reading else pron, int(ok), others or 0,
+                              info.describe(re.sub(r"\{.*\}|〜", "", t), show.replace("/", "")) or 0])
         return index[t]
 
     for it, entry in sorted(raw.items()):
@@ -212,6 +221,11 @@ def main(src, accents_path):
                 if label not in pos_list:
                     pos_list.append(label)
                 senses.append([pos_list.index(label), note, ts])
+        if it in extra:
+            want = sum(len([p for p in re.split("、", re.sub(r"\([^()]*\)", "", g)) if p]) for _, g in extra[it])
+            got = sum(len(s[2]) for s in senses)
+            if got < want:
+                print(f"  {it}: {want - got} traduzioni perse", file=sys.stderr)
         if senses:
             words.append([it[:1].upper() + it[1:] if proper else it, senses])
         else:
@@ -226,4 +240,4 @@ def main(src, accents_path):
 
 
 if __name__ == "__main__":
-    main(*sys.argv[1:3])
+    main(*sys.argv[1:5])

@@ -1,5 +1,6 @@
 // Ricerca nel dizionario: italiano → giapponese e giapponese (anche rōmaji) → italiano.
 import { looseRomaji, toHira, toRomaji } from './kana.js';
+import { conjugate } from './conjugate.js';
 
 export const fold = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/’/g, "'").trim();
 const ARTICLE = /^(?:il|lo|la|i|gli|le|un|uno|una)\s+(?=\S)|^(?:l|un)'\s*(?=\S)/;
@@ -22,6 +23,18 @@ export function oneEdit(a, b) {
     || (x[0] === y[1] && x[1] === y[0] && x.slice(2) === y.slice(2));
 }
 
+// «ho mangiato», «mi sveglio», «loro vanno»: conta l'ultima parola.
+const AUXILIARY = /^(?:(?:io|tu|lui|lei|noi|voi|loro|mi|ti|si|ci|vi|non|ho|hai|ha|abbiamo|avete|hanno|sono|sei|e|siamo|siete|sto|stai|sta|stiamo|state|stanno)\s+)+(?=\S)/;
+
+/** Infiniti di cui `form` è una forma coniugata. data: docs/data/verbi.json */
+export function infinitives(data, form) {
+  const found = [];
+  for (const [inf, [stem, model]] of Object.entries(data.verbi)) {
+    if (form.length >= stem && form.startsWith(inf.slice(0, stem)) && data.sets[model].has(form.slice(stem))) found.push(inf);
+  }
+  return found;
+}
+
 const collator = new Intl.Collator('it');
 /** Prima lettera dell'elenco: a-z, oppure # per cifre e altri simboli. */
 export const initial = key => /^[a-z]/.test(key) ? key[0] : '#';
@@ -32,13 +45,15 @@ export const KINDS = {
   espressioni: w => /[\s']/.test(w.key),
 };
 
-export function createDictionary(data) {
+export function createDictionary(data, verbs = { modelli: [], verbi: {} }) {
+  verbs = { ...verbs, sets: verbs.modelli.map(m => new Set(m.split('|'))) };
   const words = data.words.map(([it, senses], id) => ({
     id, it, key: fold(it),
     senses: senses.map(([p, note, ts]) => ({ pos: data.pos[p], note, terms: ts.map(([t, n]) => ({ t, note: n || '' })) })),
   }));
-  const terms = data.terms.map(([ja, reading, accents, pron, attested, variants], id) => ({
+  const terms = data.terms.map(([ja, reading, accents, pron, attested, variants, info], id) => ({
     id, ja, reading, accents, pron: pron || reading, attested: !!attested, variants: variants || [], uses: [],
+    jlpt: info?.j, register: info?.u ?? [], cls: info?.k,
     hira: toHira(reading.replaceAll('/', '')), plain: ja.replace('〜', ''),
     get romaji() { return toRomaji(this.reading, this.pron); },
     get loose() { return this._loose ??= looseRomaji(this.romaji); },
@@ -55,7 +70,9 @@ export function createDictionary(data) {
     const exact = (byKey.get(q) ?? []).slice()
       // «pero» e «però»: prima la grafia digitata.
       .sort((a, b) => (b.it.toLowerCase() === query.trim().toLowerCase()) - (a.it.toLowerCase() === query.trim().toLowerCase()));
-    const base = exact.length ? [] : baseForms(q).flatMap(f => byKey.get(f) ?? []);
+    const spoken = exact.length ? q : q.replace(AUXILIARY, '');
+    const verbs_ = infinitives(verbs, spoken).flatMap(v => [v, v.replace(/e$/, 'si')]).flatMap(v => byKey.get(v) ?? []);
+    const base = exact.length || verbs_.length ? [] : baseForms(q).flatMap(f => byKey.get(f) ?? []);
     const prefix = [], inside = [];
     for (const w of words) {
       if (w.key === q) continue;
@@ -63,9 +80,9 @@ export function createDictionary(data) {
       else if (q.length > 2 && w.key.includes(' ' + q)) inside.push(w);
     }
     const len = (a, b) => a.key.length - b.key.length;
-    let found = [...new Set([...exact, ...base, ...prefix.sort(len), ...inside.sort(len)])];
+    let found = [...new Set([...exact, ...verbs_, ...base, ...prefix.sort(len), ...inside.sort(len)])];
     let typo = false;
-    let hint = base.length ? `Mostro la forma base di «${query.trim()}»` : '';
+    let hint = !exact.length && verbs_.length ? `«${query.trim()}» è una forma di «${verbs_[0].it}»` : base.length ? `Mostro la forma base di «${query.trim()}»` : '';
     if (!found.length && q.length > 3) {
       found = words.filter(w => oneEdit(q, w.key));
       typo = found.length > 0;
@@ -84,6 +101,24 @@ export function createDictionary(data) {
       .map(([, t]) => t);
   }
 
+  // Forma coniugata giapponese (食べました, tabemashita) → verbo o aggettivo di partenza.
+  let conjugated;
+  function fromConjugated(query) {
+    if (!conjugated) {
+      conjugated = new Map();
+      const add = (k, t, f) => conjugated.set(k, [...(conjugated.get(k) ?? []), { t, f }]);
+      for (const t of terms) {
+        if (!t.cls || t.accents.length > 1) continue;
+        for (const f of conjugate(t)) {
+          new Set([f.ja, f.reading]).forEach(k => add(k, t, f));
+          add(looseRomaji(toRomaji(f.reading, f.pron)), t, f);
+        }
+      }
+    }
+    const q = query.trim().normalize('NFKC');
+    return conjugated.get(JAPANESE.test(q) ? toHira(q) : looseRomaji(q)) ?? conjugated.get(q) ?? [];
+  }
+
   let sorted;
   return {
     words, terms,
@@ -91,11 +126,21 @@ export function createDictionary(data) {
     get alphabetical() { return sorted ??= [...words].sort((a, b) => collator.compare(a.it, b.it)); },
     word: it => byKey.get(fold(it))?.find(w => w.it === it),
     search(query) {
-      if (JAPANESE.test(query)) return { words: [], hint: '', terms: searchJapanese(query) };
-      const terms = query.trim().length > 1 ? searchJapanese(query) : [];
+      let terms = JAPANESE.test(query) || query.trim().length > 1 ? searchJapanese(query) : [];
+      let hint = '';
+      const exactJa = terms.some(t => t.plain === query.trim() || t.hira === toHira(query.trim()));
+      if (!exactJa && query.trim().length > 1) {
+        const from = fromConjugated(query).sort((a, b) => (b.t.jlpt ?? 0) - (a.t.jlpt ?? 0));
+        // In rōmaji una coniugazione conta solo se non c'è già una parola che si legge così.
+        if (from.length && (JAPANESE.test(query) || !terms.length)) {
+          terms = [...new Set([...from.map(x => x.t), ...terms])];
+          hint = `${from[0].f.ja}: ${from[0].f.name.toLowerCase()} di ${from[0].t.ja}`;
+        }
+      }
+      if (JAPANESE.test(query)) return { words: [], hint, terms };
       const found = searchItalian(query);
       // «neko» è una parola giapponese valida, non un refuso italiano.
-      return terms.length && found.typo ? { words: [], hint: '', terms } : { ...found, terms };
+      return terms.length && (found.typo || (hint && !found.exact)) ? { words: [], hint, terms } : { ...found, terms };
     },
   };
 }

@@ -10,20 +10,24 @@ import { createEngine } from './synth.js';
 let player, engine, engineReady, finish, turn = 0;
 const cache = new Map();
 let recorded = new Set();
+// Parole con lo stesso nome di file di un'altra: restano alla sintesi.
+const CLASH = new Set(['トリキメガ:0', 'ゲンリョー:0']);
 
 /** Elenco delle parole registrate; senza, si usa solo la sintesi. */
 export async function loadRecorded() {
-  const r = await fetch('audio/voce.json');
-  if (r.ok) recorded = new Set(await r.json());
+  const r = await fetch('audio/voce.bin');
+  if (r.ok) recorded = new Set(new Uint32Array(await r.arrayBuffer()));
 }
 
 /** Nome del file di una registrazione: FNV-1a a 32 bit, come file_id() nello script Python. */
-export function voiceId(phrases) {
+const keyOf = phrases => phrases.map(p => `${toKata(p.kana)}:${p.accent}`).join('/');
+function hash(key) {
   let h = 0x811c9dc5;
-  for (const c of phrases.map(p => `${toKata(p.kana)}:${p.accent}`).join('/')) h = Math.imul(h ^ c.charCodeAt(0), 0x01000193) >>> 0;
-  return h.toString(16).padStart(8, '0');
+  for (const c of key) h = Math.imul(h ^ c.charCodeAt(0), 0x01000193) >>> 0;
+  return h;
 }
-export const isRecorded = phrases => recorded.has(voiceId(phrases));
+export const voiceId = phrases => hash(keyOf(phrases)).toString(16).padStart(8, '0');
+export const isRecorded = phrases => !CLASH.has(keyOf(phrases)) && recorded.has(hash(keyOf(phrases)));
 
 /** Scarica motore e voce (circa 1 MB) una volta sola. */
 export function preload() {
@@ -101,6 +105,17 @@ export async function play(phrases, speed = 1) {
   }
   await start(urlFor(phrases, speed), mine);
 }
+
+/** Registrazione di una frase intera. */
+export async function playUrl(url) {
+  const mine = ++turn;
+  stop();
+  player ??= new Audio();
+  await start(url, mine);
+}
+
+/** Salva le registrazioni (se c'è il service worker) per ascoltarle senza connessione. */
+export const saveVoice = list => Promise.allSettled(list.filter(isRecorded).map(p => fetch(`audio/voce/${voiceId(p)}.mp3`)));
 
 async function start(url, mine, rate = 1) {
   player.src = url;

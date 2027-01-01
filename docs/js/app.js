@@ -1,6 +1,8 @@
 import { TYPES, accentType, pitchPattern, splitMorae } from './kana.js';
 import { KINDS, createDictionary, initial } from './search.js';
-import { play, playDevice, deviceVoices, isRecorded, loadRecorded, preload } from './audio.js';
+import { conjugate } from './conjugate.js';
+import { annotated, furigana } from './furigana.js';
+import { play, playUrl, saveVoice, playDevice, deviceVoices, isRecorded, loadRecorded, preload } from './audio.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -13,6 +15,7 @@ const EXAMPLES = ['ciao', 'grazie', 'acqua', 'mangiare', 'Giappone', 'ありが�
 const SPEAKER = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM15.5 9a4 4 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/></svg>';
 const STAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 2.7 5.7 6.3.8-4.6 4.3 1.2 6.2L12 17l-5.6 3 1.2-6.2L3 9.5l6.3-.8z"/></svg>';
 
+let examples = { frasi: [], per: {} };
 let dict, view = [], shown = 0, page = PAGE;
 const browse = { kind: 'tutte', letter: 'a', prefix: '' };
 let favorites = store.get('preferiti', []);
@@ -60,17 +63,64 @@ function kindHtml(t) {
   return out;
 }
 
+const CLASSES = {
+  godan: 'verbo godan (1º gruppo)', iku: 'verbo godan (1º gruppo)', aru: 'verbo godan (1º gruppo)', 'u-s': 'verbo godan (1º gruppo)',
+  'aru-hon': 'verbo godan (1º gruppo)', ichidan: 'verbo ichidan (2º gruppo)', suru: 'verbo irregolare (する)', kuru: 'verbo irregolare (来る)',
+  adj: 'aggettivo in -i',
+};
+
+/** Parola con la lettura in piccolo sopra i kanji. */
+const rubyParts = parts => parts.map(([t, r]) => r ? `<ruby>${esc(t)}<rt>${esc(r)}</rt></ruby>` : esc(t)).join('');
+const rubyHtml = (ja, reading) => rubyParts(furigana(ja, reading) ?? [[ja, '']]);
+
+function infoHtml(t) {
+  const tags = [
+    t.jlpt && `<span class="tag jlpt" title="Livello indicativo dell’esame di giapponese">JLPT N${t.jlpt}</span>`,
+    ...t.register.map(r => `<span class="tag">${esc(r)}</span>`),
+    t.cls && `<span class="tag plain">${CLASSES[t.cls]}</span>`,
+  ].filter(Boolean).join('');
+  return tags && `<div class="tags">${tags}</div>`;
+}
+
+const formsOf = t => t.cls && accentsOf(t).length === 1 ? conjugate({ ...t, accents: accentsOf(t) }) : [];
+const examplesOf = t => examples.per[t.plain] ?? [];
+
+/** Coniugazione ed esempi: si disegnano solo quando si aprono. */
+function moreHtml(t) {
+  const n = examplesOf(t).length;
+  return (formsOf(t).length ? '<details data-fill="forms"><summary>Coniugazione</summary></details>' : '')
+    + (n ? `<details data-fill="examples"><summary>${n === 1 ? 'Frase di esempio' : 'Frasi di esempio'}</summary></details>` : '');
+}
+
+function formsHtml(t) {
+  return `<div class="forms">${formsOf(t).map((f, i) => `<div><span>${f.name}</span>
+    <b lang="ja">${rubyHtml(f.ja, f.reading)}</b>
+    <button type="button" data-form="${i}" aria-label="Ascolta ${esc(f.ja)}">${SPEAKER}</button>
+    <div class="pitch" lang="ja" role="img" aria-label="${esc(f.reading)}, accento ${f.accent}">${pitchSvg(f.reading, f.accent, false)}</div></div>`).join('')}</div>
+    <p class="hint">L’accento delle forme è calcolato con le regole dello standard di Tokyo.</p>`;
+}
+
+function examplesHtml(t) {
+  return examplesOf(t).map(i => {
+    const [ja, it, id, by, idIt, byIt] = examples.frasi[i];
+    const link = (n, user) => `<a href="https://tatoeba.org/it/sentences/show/${n}" target="_blank" rel="noopener">n. ${n}</a>${user && user !== '\\N' ? ` di ${esc(user)}` : ''}`;
+    return `<div class="example"><button type="button" data-example="${i}" aria-label="Ascolta la frase">${SPEAKER}</button>
+      <div><p lang="ja">${rubyParts(annotated(ja))}</p><p>${esc(it)}</p>
+      <p class="credit">Tatoeba: ${link(id, by)}; ${link(idIt, byIt)}</p></div></div>`;
+  }).join('');
+}
+
 function termHtml(t, { note = '', particle = false } = {}) {
   return `<div class="term" data-term="${t.id}" data-p="${+particle}">
-    <div><div class="ja${t.ja.length > 7 ? ' long' : ''}" lang="ja">${esc(t.ja)}</div>
-      <div class="romaji">${esc(t.romaji)}${note ? ` · ${esc(note)}` : ''}</div></div>
+    <div><div class="ja${t.ja.length > 7 ? ' long' : ''}" lang="ja">${rubyHtml(t.ja, t.reading)}</div>
+      <div class="romaji">${esc(t.romaji)}${note ? ` · ${esc(note)}` : ''}</div>${infoHtml(t)}</div>
     <div>${pitchHtml(t)}<div class="kind">${kindHtml(t)}</div></div>
     <div class="play">
       <button type="button" class="main" data-play="1" aria-label="Ascolta ${esc(t.ja)}">${SPEAKER}Ascolta</button>
       <button type="button" data-play="0.6" aria-label="Ascolta ${esc(t.ja)} lentamente">Lento</button>
       ${particle ? `<button type="button" data-play="ga" aria-label="Ascolta ${esc(t.ja)} con la particella ga">+ <span lang="ja">が</span></button>` : ''}
       ${isRecorded(phrasesOf(t)) ? '' : '<span class="synthetic">voce sintetica</span>'}
-    </div></div>`;
+    </div>${moreHtml(t)}</div>`;
 }
 
 const canTakeGa = (t, pos) => /^nome|pronome/.test(pos) && t.accents.length === 1 && !/[のなにで]$/.test(t.ja) && !t.ja.startsWith('〜');
@@ -158,7 +208,7 @@ function render() {
   const items = !it.length ? ja : !ja.length ? it
     : r.exact ? [...it.slice(0, 6), title, ...ja, ...(it.length > 6 ? [{ title: 'Altre voci italiane' }, ...it.slice(6)] : [])]
       : [...ja, { title: 'Voci italiane' }, ...it];
-  setView(items, items.length ? (it.length ? r.hint : '') : `Nessun risultato per «${q}». Prova con il singolare, l’infinito o un sinonimo.`);
+  setView(items, items.length ? r.hint : `Nessun risultato per «${q}». Prova con il singolare, l’infinito o un sinonimo.`);
 }
 
 function chips() {
@@ -183,13 +233,13 @@ function search(q) {
 
 // ---------- Audio ----------
 
-async function listen(btn, phrases, text, speed) {
+async function listen(btn, phrases, text, speed, url) {
   document.querySelectorAll('button.on').forEach(b => b.classList.remove('on'));
   document.querySelectorAll('.error').forEach(x => x.remove());
   btn.classList.add('on');
   try {
     const device = $('voice').value;
-    await (device ? playDevice(text, device, speed) : play(phrases, speed));
+    await (device ? playDevice(text, device, speed) : url ? playUrl(url) : play(phrases, speed));
   } catch (e) {
     console.error(e);
     btn.insertAdjacentHTML('afterend', `<span class="error" role="alert">Audio non riuscito (${esc(e.name)}: ${esc(e.message)}). Riprova.</span>`);
@@ -209,6 +259,13 @@ function fillVoices() {
 }
 
 // ---------- Eventi ----------
+
+// «toggle» non risale il documento: si ascolta in fase di cattura.
+document.addEventListener('toggle', e => {
+  const d = e.target, t = d.dataset?.fill && dict.terms[d.closest('.term').dataset.term];
+  if (!t || !d.open || d.children.length > 1) return;
+  d.insertAdjacentHTML('beforeend', d.dataset.fill === 'forms' ? formsHtml(t) : examplesHtml(t));
+}, true);
 
 let timer;
 $('q').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(render, 120); });
@@ -239,11 +296,19 @@ document.addEventListener('click', e => {
     const ph = phrasesOf(t);
     remember();
     listen(b, ga ? withGa(ph) : ph, t.plain + (ga ? 'が' : ''), ga ? 1 : +b.dataset.play);
+  } else if (b.dataset.form) {
+    const f = formsOf(t)[b.dataset.form];
+    listen(b, [{ kana: f.pron, accent: f.accent }], f.ja, 1);
+  } else if (b.dataset.example) {
+    const [ja, , , id] = examples.frasi[b.dataset.example];
+    listen(b, null, annotated(ja).map(p => p[0]).join(''), 1, `audio/frasi/${id}.mp3`);
   } else if (b.dataset.variant) {
     chosen.set(t.id, +b.dataset.variant);
     document.querySelectorAll(`.term[data-term="${t.id}"]`).forEach(r => {
       r.querySelector('.pitch').outerHTML = pitchHtml(t);
       r.querySelector('.kind').innerHTML = kindHtml(t);
+      const forms = r.querySelector('[data-fill=forms]');
+      if (forms) { const open = forms.open; forms.outerHTML = `<details data-fill="forms"${open ? ' open' : ''}><summary>Coniugazione</summary>${open ? formsHtml(t) : ''}</details>`; }
     });
   } else if (b.dataset.q) search(b.dataset.q);
   else if (b.closest('#index')) {
@@ -263,6 +328,7 @@ document.addEventListener('click', e => {
     favorites = on ? [w, ...favorites] : favorites.filter(x => x !== w);
     store.set('preferiti', favorites);
     b.setAttribute('aria-pressed', on);
+    if (on) saveVoice(dict.word(w).senses.flatMap(s => s.terms.map(x => phrasesOf(dict.terms[x.t]))));
   }
 });
 
@@ -279,9 +345,11 @@ fillVoices();
 globalThis.speechSynthesis?.addEventListener?.('voiceschanged', fillVoices);
 
 try {
-  const [res] = await Promise.all([fetch('data/dizionario.json'), loadRecorded().catch(() => {})]);
+  const json = f => fetch(f).then(r => r.ok ? r.json() : undefined).catch(() => undefined);
+  const [res, verbs, ex] = await Promise.all([fetch('data/dizionario.json'), json('data/verbi.json'), json('data/esempi.json'), loadRecorded().catch(() => {})]);
+  examples = ex ?? examples;
   if (!res.ok) throw new Error(res.status);
-  dict = createDictionary(await res.json());
+  dict = createDictionary(await res.json(), verbs);
   $('status').textContent = '';
   render();
   setTimeout(() => preload().catch(() => {}), 300);
@@ -289,3 +357,6 @@ try {
   console.error(e);
   $('status').textContent = 'Non riesco a caricare il dizionario. Ricarica la pagina.';
 }
+
+// Dopo la prima visita il sito si apre anche senza connessione.
+if (location.protocol === 'https:' || location.hostname === 'localhost') navigator.serviceWorker?.register('sw.js').catch(() => {});

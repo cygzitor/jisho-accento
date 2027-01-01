@@ -134,3 +134,29 @@ footer p:last-child { margin: 0 }
   .letters { flex-wrap: nowrap; overflow-x: auto; margin-inline: -16px; padding: 3px 16px }
   .letters button { flex: none }
 }
+
+ruby { ruby-align: center }
+rt { font-size: .42em; font-weight: 500; color: var(--soft); line-height: 1.1 }
+.tags { display: flex; flex-wrap: wrap; gap: 4px 6px; margin-top: 4px }
+.tag { font-size: 13px; line-height: 1.5; padding: 0 8px; border-radius: 6px; background: var(--pale) }
+.tag.jlpt { font-weight: 700 }
+.tag.plain { background: none; padding: 0; color: var(--soft) }
+.term details { grid-column: 1 / -1 }
+.term summary { min-height: 44px; display: inline-flex; align-items: center; cursor: pointer; font-weight: 700; text-decoration: underline; text-underline-offset: 4px }
+.term summary::-webkit-details-marker { display: none }
+.term summary::before { content: '+'; width: 1.1em; display: inline-block }
+.term details[open] summary::before { content: '−' }
+.forms { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 0 32px }
+.forms > div { display: grid; grid-template-columns: minmax(0, 1fr) 44px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--rule) }
+.forms span { color: var(--soft); font-size: 14px; grid-column: 1 / -1 }
+.forms b { font-size: 21px }
+.forms .pitch { grid-column: 1 / -1 }
+.forms .pitch svg { height: 52px; width: auto }
+.forms button, .example button { width: 44px; height: 44px; flex: none; border: 1.5px solid var(--btn); border-radius: 50%; background: none; padding: 9px }
+.forms svg, .example button svg { display: block; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round }
+.forms .pitch svg { stroke: none }
+.hint { color: var(--soft); font-size: 14px; margin: 8px 0 }
+.example { display: flex; gap: 14px; align-items: flex-start; padding: 12px 0; border-bottom: 1px solid var(--rule) }
+.example p { margin: 0 }
+.example p[lang=ja] { font-size: 20px; line-height: 1.9 }
+.example .credit { font-size: 13px; color: var(--soft) }

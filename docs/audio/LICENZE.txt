@@ -1,4 +1,4 @@
-voce/*.mp3 — VOICEVOX:九州そら
+voce/*.mp3, frasi/*.mp3 — VOICEVOX:九州そら
 
 Registrazioni generate con VOICEVOX. Uso commerciale e non commerciale consentito
 indicando «VOICEVOX:九州そら» in un punto visibile. Sono vietati, tra gli altri, gli usi

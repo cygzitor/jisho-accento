@@ -4,10 +4,12 @@ import fs from 'node:fs';
 import { splitMorae, toRomaji, pitchPattern, accentType, looseRomaji } from '../docs/js/kana.js';
 import { createEngine, buildLabels } from '../docs/js/synth.js';
 import { createDictionary, baseForms, oneEdit, initial, KINDS } from '../docs/js/search.js';
+import { conjugate } from '../docs/js/conjugate.js';
+import { annotated, furigana } from '../docs/js/furigana.js';
 import { polish, toWav, voiceId } from '../docs/js/audio.js';
 
 const read = p => fs.readFileSync(new URL('../docs/' + p, import.meta.url));
-const dict = createDictionary(JSON.parse(read('data/dizionario.json')));
+const dict = createDictionary(JSON.parse(read('data/dizionario.json')), JSON.parse(read('data/verbi.json')));
 const engine = await createEngine(read('audio/synth.wasm'), read('audio/mei_normal.htsvoice'));
 const first = it => { const t = dict.terms[dict.search(it).words[0].senses[0].terms[0].t]; return [t.ja, t.reading, t.accents.join()]; };
 
@@ -132,10 +134,11 @@ test('il file WAV è valido e non è muto', async () => {
 });
 
 test('registrazioni: elenco, file e nomi coincidono', () => {
-  const ids = JSON.parse(read('audio/voce.json'));
+  const ids = [...new Uint32Array(new Uint8Array(read('audio/voce.bin')).buffer)].map(n => n.toString(16).padStart(8, '0'));
   const files = fs.readdirSync(new URL('../docs/audio/voce/', import.meta.url));
-  assert.deepEqual(files.filter(f => f.endsWith('.mp3')).map(f => f.slice(0, 8)).sort(), ids);
+  const names = new Set(files);
   assert.equal(files.length, ids.length);
+  assert.deepEqual(ids.filter(i => !names.has(i + '.mp3')), []);
   const has = new Set(ids);
   const covered = it => dict.search(it).words[0].senses[0].terms.slice(0, 1).every(({ t }) => {
     const x = dict.terms[t];
@@ -154,4 +157,74 @@ test("l'elenco contiene ogni voce una volta sola", () => {
   const sample = list.filter((_, i) => i % 97 === 0);
   const missed = sample.filter(w => dict.search(w.it).words[0]?.it !== w.it).map(w => w.it);
   assert.deepEqual(missed, []);
+});
+
+const verb = (ja, reading, pron, accent, cls) => Object.fromEntries(
+  conjugate({ ja, reading, pron, accents: [accent], cls }).map(f => [f.name, `${f.ja} ${f.reading} ${f.accent}`]));
+
+test('coniugazione con accento', () => {
+  const taberu = verb('食べる', 'たべる', 'タベル', 2, 'ichidan');
+  assert.equal(taberu.Cortese, '食べます たべます 3');
+  assert.equal(taberu.Passata, '食べた たべた 1');
+  assert.equal(taberu.Negativa, '食べない たべない 2');
+  const iku = verb('行く', 'いく', 'イク', 0, 'iku');
+  assert.equal(iku.Passata, '行った いった 0');
+  assert.equal(iku['Cortese negativa'], '行きません いきません 4');
+  assert.equal(verb('見る', 'みる', 'ミル', 1, 'ichidan').Passata, '見た みた 1');
+  assert.equal(verb('帰る', 'かえる', 'カエル', 1, 'godan').Passata, '帰った かえった 1');
+  assert.equal(verb('来る', 'くる', 'クル', 1, 'kuru').Negativa, '来ない こない 1');
+  assert.equal(verb('いい', 'いい', 'イー', 1, 'adj').Passata, 'よかった よかった 1');
+  assert.equal(verb('ある', 'ある', 'アル', 1, 'aru').Negativa, 'ない ない 1');
+  assert.equal(verb('勉強する', 'べんきょうする', 'ベンキョースル', 0, 'suru').Cortese, '勉強します べんきょうします 6');
+});
+
+test('ogni coniugazione del dizionario è ben formata', () => {
+  let n = 0;
+  for (const t of dict.terms.filter(t => t.cls && t.accents.length === 1)) {
+    for (const f of conjugate(t)) {
+      n++;
+      const size = splitMorae(f.reading).length;
+      assert.equal(splitMorae(f.pron).length, size, `${t.ja} ${f.name}: ${f.reading} / ${f.pron}`);
+      assert.ok(f.accent >= 0 && f.accent <= size, `${t.ja} ${f.name} ${f.accent}`);
+      assert.ok(!/undefined|NaN/.test(f.ja + f.reading), t.ja);
+    }
+  }
+  assert.ok(n > 20000);
+});
+
+test('le forme coniugate portano alla forma base', () => {
+  const first = q => dict.search(q).words[0]?.it;
+  for (const [q, it] of [['mangio', 'mangiare'], ['ho mangiato', 'mangiare'], ['andato', 'andare'], ['sono andato', 'andare'], ['vorrei', 'volere'],
+    ['bevuto', 'bere'], ['capisco', 'capire'], ['dicevano', 'dire']]) assert.equal(first(q), it, q);
+  // «scritto» è anche una voce: resta prima, ma il verbo è subito dopo.
+  assert.ok(dict.search('scritto').words.slice(0, 3).some(w => w.it === 'scrivere'));
+  assert.equal(dict.search('食べました').terms[0].ja, '食べる');
+  assert.equal(dict.search('tabemashita').terms[0].ja, '食べる');
+  assert.equal(dict.search('neko').terms[0].reading, 'ねこ');
+});
+
+test('informazioni e lettura sopra i kanji', () => {
+  const t = (ja, r) => dict.terms.find(t => t.ja === ja && t.reading === r);
+  assert.equal(t('猫', 'ねこ').jlpt, 5);
+  assert.ok(t('召し上がる', 'めしあがる').register.includes('onorifico'));
+  assert.deepEqual(furigana('食べ物', 'たべもの'), [['食', 'た'], ['べ', ''], ['物', 'もの']]);
+  assert.equal(furigana('ねこ', 'ねこ'), null);
+  const bad = dict.terms.filter(t => /[一-鿿]/.test(t.ja) && !furigana(t.ja, t.reading));
+  assert.ok(bad.length < dict.terms.length * 0.01, `${bad.length}: ${bad.slice(0, 10).map(t => t.ja + t.reading)}`);
+});
+
+test('frasi di esempio: ben formate e legate a parole del dizionario', () => {
+  const ex = JSON.parse(read('data/esempi.json'));
+  const plain = new Set(dict.terms.map(t => t.plain));
+  assert.ok(Object.keys(ex.per).length > 4000);
+  for (const [w, list] of Object.entries(ex.per)) {
+    assert.ok(plain.has(w), w);
+    for (const i of list) assert.ok(ex.frasi[i], w);
+  }
+  for (const [ja] of ex.frasi) {
+    const text = annotated(ja).map(p => p[0]).join('');
+    assert.equal(text, ja.replace(/\[[^\]]*\]/g, ''));
+  }
+  const files = new Set(fs.readdirSync(new URL('../docs/audio/frasi/', import.meta.url)));
+  assert.deepEqual(ex.frasi.filter(f => !files.has(f[2] + '.mp3')).map(f => f[2]), []);
 });
