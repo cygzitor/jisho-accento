@@ -136,7 +136,24 @@ async function start(url, mine, rate = 1) {
   await ended;
 }
 
-export const deviceVoices = () => (globalThis.speechSynthesis?.getVoices() ?? []).filter(v => /^ja/i.test(v.lang));
+const allVoices = () => (globalThis.speechSynthesis?.getVoices() ?? []).filter(v => /^ja/i.test(v.lang));
+export const voiceName = v => v.name.replace(/\s*\(.*\)$/, '') || v.name;
+const quality = v => {
+  const s = `${v.voiceURI} ${v.name}`;
+  return /premium/i.test(s) ? 3 : /enhanced|ottimizzat|migliorat/i.test(s) ? 2 : /compact/i.test(s) ? 0 : 1;
+};
+
+// Safari elenca la stessa voce più volte (doppioni, o versione base e migliorata):
+// ne resta una per nome, la migliore.
+export function uniqueVoices(voices) {
+  const best = new Map();
+  for (const v of voices) {
+    const b = best.get(voiceName(v));
+    if (!b || quality(v) > quality(b)) best.set(voiceName(v), v);
+  }
+  return [...best.values()];
+}
+export const deviceVoices = () => uniqueVoices(allVoices());
 
 export function playDevice(text, uri, speed = 1) {
   turn++;

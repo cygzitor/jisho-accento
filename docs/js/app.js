@@ -2,7 +2,7 @@ import { TYPES, accentType, pitchPattern, splitMorae } from './kana.js';
 import { KINDS, createDictionary, initial } from './search.js';
 import { conjugate } from './conjugate.js';
 import { annotated, furigana } from './furigana.js';
-import { play, playUrl, saveVoice, playDevice, deviceVoices, isRecorded, loadRecorded, preload } from './audio.js';
+import { play, playUrl, saveVoice, playDevice, deviceVoices, voiceName, isRecorded, loadRecorded, preload } from './audio.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -254,7 +254,7 @@ function fillVoices() {
   $('voicebox').hidden = !vs.length;
   const saved = store.get('voce', '');
   $('voice').innerHTML = '<option value="">Accento preciso (Kyushu Sora)</option>'
-    + vs.map(v => `<option value="${esc(v.voiceURI)}">Dispositivo: ${esc(v.name)}</option>`).join('');
+    + vs.map(v => `<option value="${esc(v.voiceURI)}">Dispositivo: ${esc(voiceName(v))}</option>`).join('');
   $('voice').value = vs.some(v => v.voiceURI === saved) ? saved : '';
 }
 

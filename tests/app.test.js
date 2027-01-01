@@ -6,7 +6,7 @@ import { createEngine, buildLabels } from '../docs/js/synth.js';
 import { createDictionary, baseForms, oneEdit, initial, KINDS } from '../docs/js/search.js';
 import { conjugate } from '../docs/js/conjugate.js';
 import { annotated, furigana } from '../docs/js/furigana.js';
-import { polish, toWav, voiceId } from '../docs/js/audio.js';
+import { polish, toWav, voiceId, uniqueVoices } from '../docs/js/audio.js';
 
 const read = p => fs.readFileSync(new URL('../docs/' + p, import.meta.url));
 const dict = createDictionary(JSON.parse(read('data/dizionario.json')), JSON.parse(read('data/verbi.json')));
@@ -227,4 +227,12 @@ test('frasi di esempio: ben formate e legate a parole del dizionario', () => {
   }
   const files = new Set(fs.readdirSync(new URL('../docs/audio/frasi/', import.meta.url)));
   assert.deepEqual(ex.frasi.filter(f => !files.has(f[2] + '.mp3')).map(f => f[2]), []);
+});
+
+test('voci del dispositivo: niente doppioni, resta la migliore', () => {
+  const v = (name, voiceURI) => ({ name, voiceURI });
+  const uris = list => uniqueVoices(list).map(x => x.voiceURI);
+  assert.deepEqual(uris([v('Kyoko', 'k'), v('Kyoko', 'k')]), ['k']);
+  assert.deepEqual(uris([v('Kyoko', 'x.compact.Kyoko'), v('Kyoko', 'x.enhanced.Kyoko'), v('Otoya', 'o')]), ['x.enhanced.Kyoko', 'o']);
+  assert.deepEqual(uris([v('Kyoko (Enhanced)', 'b'), v('Kyoko', 'a')]), ['b']);
 });
