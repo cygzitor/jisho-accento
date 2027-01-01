@@ -1,0 +1,249 @@
+import { TYPES, accentType, pitchPattern, splitMorae } from './kana.js';
+import { createDictionary } from './search.js';
+import { play, playDevice, deviceVoices, preload } from './audio.js';
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const store = {
+  get: (k, d) => { try { return JSON.parse(localStorage.getItem('jisho.' + k)) ?? d; } catch { return d; } },
+  set: (k, v) => { try { localStorage.setItem('jisho.' + k, JSON.stringify(v)); } catch { /* memoria non disponibile */ } },
+};
+const PAGE = 20;
+const EXAMPLES = ['ciao', 'grazie', 'acqua', 'mangiare', 'Giappone', 'ありがとう', 'sakura'];
+const SPEAKER = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM15.5 9a4 4 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/></svg>';
+const STAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 2.7 5.7 6.3.8-4.6 4.3 1.2 6.2L12 17l-5.6 3 1.2-6.2L3 9.5l6.3-.8z"/></svg>';
+
+let dict, view = [], shown = 0;
+let favorites = store.get('preferiti', []);
+let recent = store.get('recenti', []);
+const chosen = new Map(); // termine → variante di accento scelta
+
+// ---------- Disegno dell'accento ----------
+
+function pitchSvg(kana, accent, particle = true) {
+  const morae = splitMorae(kana), n = morae.length;
+  const cells = particle ? [...morae, 'が'] : morae;
+  const W = 31, y = h => h ? 9 : 31;
+  const pat = pitchPattern(n, accent), x = i => i * W + W / 2;
+  const line = (a, b, c = '') => `<path${c} d="M${x(a)} ${y(pat[a])}L${x(b)} ${y(pat[b])}"/>`;
+  let s = '';
+  for (let i = 1; i < cells.length; i++) s += line(i - 1, i, i === n ? ' class="p"' : '');
+  cells.forEach((m, i) => {
+    const cls = i === n ? 'p' : i + 1 === accent ? 'drop' : '';
+    s += `<circle class="${cls}" cx="${x(i)}" cy="${y(pat[i])}" r="${i === n ? 4.5 : 5.5}"/>`
+      + `<text class="${i === n ? 'p' : ''}${m.length > 1 ? ' sm' : ''}" x="${x(i)}" y="62">${esc(m)}</text>`;
+  });
+  const w = cells.length * W;
+  return `<svg width="${w}" height="68" viewBox="0 0 ${w} 68" aria-hidden="true">${s}</svg>`;
+}
+
+const accentsOf = t => chosen.has(t.id) ? [chosen.get(t.id)] : t.accents;
+const phrasesOf = t => t.pron.split('/').map((kana, i) => ({ kana, accent: accentsOf(t)[i] }));
+
+function pitchHtml(t) {
+  const ks = t.reading.split('/'), acc = accentsOf(t);
+  const alt = ks.map((k, i) => `${k}, accento ${acc[i]}`).join('; ');
+  return `<div class="pitch" lang="ja" role="img" aria-label="${esc(alt)}">${ks.map((k, i) => pitchSvg(k, acc[i], ks.length === 1)).join('')}</div>`;
+}
+
+function kindHtml(t) {
+  const acc = accentsOf(t);
+  let out = '';
+  if (acc.length === 1) {
+    const type = TYPES[accentType(splitMorae(t.reading).length, acc[0])];
+    out = `<b>${type.it}</b> <span lang="ja">${type.ja}</span> [${acc[0]}]`;
+  }
+  if (!t.attested) out += `${out ? ' · ' : ''}accento stimato`;
+  const others = acc.length === 1 ? [t.accents[0], ...t.variants].filter(v => v !== acc[0]) : [];
+  if (others.length) out += ' · anche ' + others.map(v => `<button type="button" data-variant="${v}">[${v}]</button>`).join(' ');
+  return out;
+}
+
+function termHtml(t, { note = '', particle = false } = {}) {
+  return `<div class="term" data-term="${t.id}" data-p="${+particle}">
+    <div><div class="ja${t.ja.length > 7 ? ' long' : ''}" lang="ja">${esc(t.ja)}</div>
+      <div class="romaji">${esc(t.romaji)}${note ? ` · ${esc(note)}` : ''}</div></div>
+    <div>${pitchHtml(t)}<div class="kind">${kindHtml(t)}</div></div>
+    <div class="play">
+      <button type="button" class="main" data-play="1" aria-label="Ascolta ${esc(t.ja)}">${SPEAKER}Ascolta</button>
+      <button type="button" data-play="0.6" aria-label="Ascolta ${esc(t.ja)} lentamente">Lento</button>
+      ${particle ? `<button type="button" data-play="ga" aria-label="Ascolta ${esc(t.ja)} con la particella ga">+ <span lang="ja">が</span></button>` : ''}
+    </div></div>`;
+}
+
+const canTakeGa = (t, pos) => /^nome|pronome/.test(pos) && t.accents.length === 1 && !/[のなにで]$/.test(t.ja) && !t.ja.startsWith('〜');
+
+function wordHtml(w) {
+  const on = favorites.includes(w.it);
+  return `<article data-word="${esc(w.it)}"><header><h3>${esc(w.it)}</h3>
+    <button type="button" class="star" aria-pressed="${on}" aria-label="Preferito: ${esc(w.it)}">${STAR}</button></header>
+    ${w.senses.map(s => `<div class="sense"><p>${[s.pos && `<b>${esc(s.pos)}</b>`, esc(s.note)].filter(Boolean).join(' · ')}</p>
+      ${s.terms.map(({ t, note }) => termHtml(dict.terms[t], { note, particle: canTakeGa(dict.terms[t], s.pos) })).join('')}</div>`).join('')}
+  </article>`;
+}
+
+function reverseHtml(t) {
+  const its = [...new Set(t.uses.map(u => dict.words[u.w].it))].slice(0, 12);
+  const u = t.uses[0];
+  const pos = u ? dict.words[u.w].senses[u.s].pos : '';
+  return `<article>${termHtml(t, { particle: canTakeGa(t, pos) })}
+    <div class="uses">${its.map(it => `<button type="button" data-q="${esc(it)}">${esc(it)}</button>`).join('')}</div></article>`;
+}
+
+// ---------- Viste ----------
+
+function showMore() {
+  const html = view.slice(shown, shown + PAGE).map(v => v.title ? `<h2>${esc(v.title)}</h2>` : v.html()).join('');
+  $('results').insertAdjacentHTML('beforeend', html);
+  shown += PAGE;
+  $('more').hidden = shown >= view.length;
+}
+
+function setView(items, status) {
+  view = items; shown = 0;
+  $('results').textContent = '';
+  $('status').textContent = status;
+  showMore();
+}
+
+function render() {
+  if (!dict) return;
+  const q = $('q').value.trim(), favs = !q && location.hash === '#preferiti';
+  $('clear').hidden = !$('q').value;
+  document.body.classList.toggle('searching', !!q || favs);
+  if (favs) {
+    const ws = favorites.map(f => dict.word(f)).filter(Boolean);
+    return setView(ws.map(w => ({ html: () => wordHtml(w) })),
+      ws.length ? '' : 'Nessun preferito. Tocca la stella accanto a una parola per ritrovarla qui.');
+  }
+  if (!q) return setView([], '');
+  const r = dict.search(q);
+  const it = r.words.map(w => ({ html: () => wordHtml(w) }));
+  const ja = r.terms.slice(0, it.length ? 10 : 200).map(t => ({ html: () => reverseHtml(t) }));
+  // Una parola italiana esatta vince; altrimenti «neko» è più probabilmente rōmaji.
+  const title = { title: `In giapponese si legge «${q}»` };
+  const items = !it.length ? ja : !ja.length ? it
+    : r.exact ? [...it.slice(0, 6), title, ...ja, ...(it.length > 6 ? [{ title: 'Altre voci italiane' }, ...it.slice(6)] : [])]
+      : [...ja, { title: 'Voci italiane' }, ...it];
+  setView(items, items.length ? (it.length ? r.hint : '') : `Nessun risultato per «${q}». Prova con il singolare, l’infinito o un sinonimo.`);
+}
+
+function chips() {
+  const list = recent.length ? recent : EXAMPLES;
+  $('chips').innerHTML = `<span>${recent.length ? 'Recenti' : 'Prova'}</span>`
+    + list.slice(0, 7).map(w => `<button type="button" data-q="${esc(w)}">${esc(w)}</button>`).join('');
+}
+
+function remember() {
+  const q = $('q').value.trim();
+  if (q.length < 2 || !view.length) return;
+  recent = [q, ...recent.filter(x => x.toLowerCase() !== q.toLowerCase())].slice(0, 7);
+  store.set('recenti', recent);
+  chips();
+}
+
+function search(q) {
+  $('q').value = q;
+  render(); remember();
+  scrollTo(0, 0);
+}
+
+// ---------- Audio ----------
+
+async function listen(btn, phrases, text, speed) {
+  document.querySelectorAll('button.on').forEach(b => b.classList.remove('on'));
+  btn.classList.add('on');
+  try {
+    const device = $('voice').value;
+    await (device ? playDevice(text, device, speed) : play(phrases, speed));
+  } catch (e) {
+    console.error(e);
+    $('status').textContent = 'Audio non disponibile: controlla la connessione e riprova.';
+  }
+  btn.classList.remove('on');
+}
+
+const withGa = phrases => phrases.map((p, i) => i === phrases.length - 1 ? { ...p, kana: p.kana + 'ガ' } : p);
+
+function fillVoices() {
+  const vs = deviceVoices();
+  $('voicebox').hidden = !vs.length;
+  const saved = store.get('voce', '');
+  $('voice').innerHTML = '<option value="">Accento preciso (consigliata)</option>'
+    + vs.map(v => `<option value="${esc(v.voiceURI)}">Dispositivo: ${esc(v.name)}</option>`).join('');
+  $('voice').value = vs.some(v => v.voiceURI === saved) ? saved : '';
+}
+
+// ---------- Eventi ----------
+
+let timer;
+$('q').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(render, 120); });
+$('form').addEventListener('submit', e => { e.preventDefault(); clearTimeout(timer); render(); remember(); $('q').blur(); });
+$('clear').addEventListener('click', () => { $('q').value = ''; render(); $('q').focus(); });
+$('more').addEventListener('click', showMore);
+$('voice').addEventListener('change', () => store.set('voce', $('voice').value));
+addEventListener('hashchange', render);
+// I link della barra escono dalla ricerca anche quando l'hash non cambia.
+document.querySelector('nav').addEventListener('click', e => {
+  const a = e.target.closest('a');
+  if (!a) return;
+  $('q').value = '';
+  setTimeout(() => {
+    render();
+    if (a.hash === '#guida') $('guida').scrollIntoView(); else scrollTo(0, 0);
+  });
+}, true);
+addEventListener('keydown', e => {
+  if (e.key === '/' && !e.target.closest('input, select')) { e.preventDefault(); $('q').focus(); }
+});
+document.addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  const row = b.closest('.term'), t = row && dict.terms[row.dataset.term];
+  if (b.dataset.play) {
+    const ga = b.dataset.play === 'ga';
+    const ph = phrasesOf(t);
+    remember();
+    listen(b, ga ? withGa(ph) : ph, t.plain + (ga ? 'が' : ''), ga ? 1 : +b.dataset.play);
+  } else if (b.dataset.variant) {
+    chosen.set(t.id, +b.dataset.variant);
+    document.querySelectorAll(`.term[data-term="${t.id}"]`).forEach(r => {
+      r.querySelector('.pitch').outerHTML = pitchHtml(t);
+      r.querySelector('.kind').innerHTML = kindHtml(t);
+    });
+  } else if (b.dataset.q) search(b.dataset.q);
+  else if (b.dataset.tile) {
+    const [kana, accent, text] = b.dataset.tile.split('|');
+    listen(b, [{ kana, accent: +accent }], text, 1);
+  } else if (b.classList.contains('star')) {
+    const w = b.closest('article').dataset.word;
+    const on = !favorites.includes(w);
+    favorites = on ? [w, ...favorites] : favorites.filter(x => x !== w);
+    store.set('preferiti', favorites);
+    b.setAttribute('aria-pressed', on);
+  }
+});
+
+// ---------- Avvio ----------
+
+$('triadgrid').innerHTML = [['箸', 1, 'bacchette'], ['橋', 2, 'ponte'], ['端', 0, 'bordo']].map(([ja, a, it]) =>
+  `<button type="button" class="tile" data-tile="ハシガ|${a}|${ja}が" aria-label="Ascolta ${ja}が, ${it}">
+    <span class="ja" lang="ja">${ja}</span><strong>${it}</strong><span class="pitch" lang="ja">${pitchSvg('はし', a)}</span></button>`).join('');
+$('types').innerHTML = [['heiban', 'さくら', 0, 'ciliegio'], ['atamadaka', 'いのち', 1, 'vita'], ['nakadaka', 'たまご', 2, 'uovo'], ['odaka', 'おとこ', 3, 'uomo']]
+  .map(([k, kana, a, it]) => `<div><div class="pitch" lang="ja">${pitchSvg(kana, a)}</div>
+    <h3>${TYPES[k].it} <span lang="ja">${TYPES[k].ja}</span> [${a}]</h3><p>${TYPES[k].desc} Esempio: «${it}».</p></div>`).join('');
+chips();
+fillVoices();
+globalThis.speechSynthesis?.addEventListener?.('voiceschanged', fillVoices);
+
+try {
+  const res = await fetch('data/dizionario.json');
+  if (!res.ok) throw new Error(res.status);
+  dict = createDictionary(await res.json());
+  $('status').textContent = '';
+  render();
+  setTimeout(() => preload().catch(() => {}), 300);
+} catch (e) {
+  console.error(e);
+  $('status').textContent = 'Non riesco a caricare il dizionario. Ricarica la pagina.';
+}

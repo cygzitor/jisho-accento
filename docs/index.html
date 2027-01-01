@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Jisho Accento</title>
+<meta name="claude:search" content="Dizionario italiano-giapponese con accento tonale (pitch accent). Si cerca una parola in italiano, kanji, kana o rōmaji, si vede il disegno dell'altezza mora per mora e si ascolta la pronuncia con l'accento corretto, anche lenta. Pagina chiara verde acqua con segni vermiglio, preferiti e guida ai quattro tipi di accento.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Dizionario italiano-giapponese con accento tonale e pronuncia audio.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2319b0ba'/%3E%3Cpath d='M6 22 13 10h6l7 12' fill='none' stroke='%230c2427' stroke-width='3'/%3E%3Ccircle cx='19' cy='10' r='4' fill='%23e5391f'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;500;700;900&display=swap">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header class="band">
+  <div class="wrap">
+    <nav>
+      <a class="brand" href="#inizio" id="brand">Jisho Accento <span lang="ja">辞書</span></a>
+      <a href="#guida">Guida</a>
+      <a href="#preferiti" id="favlink">Preferiti</a>
+    </nav>
+    <h1 class="home-only">Il giapponese, con l’accento giusto</h1>
+    <form id="form" role="search">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>
+      <input id="q" type="search" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search"
+        aria-label="Cerca una parola" placeholder="gatto, 猫, ねこ, neko">
+      <button type="button" id="clear" aria-label="Cancella la ricerca" hidden>×</button>
+    </form>
+    <p class="chips" id="chips"></p>
+  </div>
+</header>
+
+<main class="band">
+  <div class="wrap">
+    <p id="status" role="status" aria-live="polite">Carico il dizionario…</p>
+    <div id="voicebox" hidden>
+      <label for="voice">Voce</label>
+      <select id="voice"></select>
+    </div>
+    <section id="results"></section>
+    <button type="button" id="more" hidden>Mostra altri risultati</button>
+
+    <section id="triad" class="home-only">
+      <h2>Stesse sillabe, tre parole</h2>
+      <p>In giapponese l’accento non è forza ma altezza della voce. Ascolta <i>hashi</i> seguito dalla particella <span lang="ja">が</span>: cambia solo la melodia.</p>
+      <div class="grid3" id="triadgrid"></div>
+    </section>
+  </div>
+</main>
+
+<section class="band guide home-only" id="guida">
+  <div class="wrap">
+    <h2>Come leggere il disegno</h2>
+    <p>Ogni punto è una mora, l’unità di tempo del giapponese. In alto la voce è acuta, in basso è grave. Il punto rosso è l’ultima mora prima della discesa. Il cerchietto vuoto è la particella che verrebbe dopo, utile a distinguere le parole piatte da quelle con accento finale.</p>
+    <div class="grid4" id="types"></div>
+    <p>Il numero tra parentesi quadre è quello usato nei dizionari giapponesi: indica la mora dopo cui la voce scende, 0 se non scende mai. <b>Accento stimato</b> segnala le parole e le frasi che non compaiono nel dizionario degli accenti: lì la melodia è calcolata da un analizzatore e può sbagliare.</p>
+  </div>
+</section>
+
+<footer class="band">
+  <div class="wrap">
+    <p>Accento standard di Tokyo. La voce è una sintesi generata nel tuo browser, con l’intonazione imposta dai dati sull’accento. Parte delle traduzioni è scritta da un’IA: per usi importanti verifica su un’altra fonte.</p>
+    <p>Dati: <a href="https://www.npmjs.com/package/@langle/it-ja">@langle/it-ja</a> da Wikizionario e altre fonti (CC BY-SA 4.0); accenti di <a href="https://github.com/mifunetoshiro/kanjium">Kanjium</a>, notazione di Uros O. (CC BY-SA 4.0). Letture: Open JTalk. Audio: hts_engine API e voce “Mei”, © Nagoya Institute of Technology (<a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>).</p>
+  </div>
+</footer>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

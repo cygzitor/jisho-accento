@@ -1,0 +1,113 @@
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#ffffff, #0c1b1e);
+  --ink: light-dark(#0c2427, #e6f3f3);
+  --soft: light-dark(#4a6165, #9dbabd);
+  --field: light-dark(#19b0ba, #07555c);
+  --on-field: light-dark(#0c2427, #ffffff);
+  --pale: light-dark(#e2f5f5, #12292d);
+  --rule: light-dark(#c2dfe0, #26454a);
+  --red: light-dark(#d9321a, #ff7259);
+  --btn: light-dark(#0c2427, #d8f1f1);
+  --on-btn: light-dark(#ffffff, #0c1b1e);
+}
+:root[data-theme=light] { color-scheme: light }
+:root[data-theme=dark] { color-scheme: dark }
+* { box-sizing: border-box; min-width: 0 }
+html { scroll-padding-top: 24px }
+body {
+  margin: 0; background: var(--bg); color: var(--ink); overflow-x: clip;
+  font: 16px/1.55 "Zen Kaku Gothic New", "Hiragino Sans", "Yu Gothic UI", "Noto Sans JP", system-ui, sans-serif;
+}
+[hidden], body.searching .home-only { display: none !important }
+.band { padding: clamp(24px, 4vw, 48px) max(5vw, 16px) }
+.wrap { max-width: 1120px; margin: auto }
+h1 { font-size: clamp(34px, 6vw, 52px); line-height: 1.05; font-weight: 900; margin: 28px 0 22px; text-wrap: balance }
+h2 { font-size: clamp(24px, 3.4vw, 32px); line-height: 1.15; font-weight: 900; margin: 0 0 8px }
+p { max-width: 68ch; margin: 0 0 16px }
+a { color: inherit; text-underline-offset: 3px }
+button, input, select { font: inherit; color: inherit }
+button { cursor: pointer }
+:focus-visible { outline: 3px solid var(--red); outline-offset: 2px }
+
+body > header { background: var(--field); color: var(--on-field); padding-top: 12px; padding-bottom: 20px }
+nav { display: flex; gap: 20px; align-items: center }
+nav a { min-height: 44px; display: flex; align-items: center; gap: 8px; font-weight: 500; text-decoration: none }
+.chips span { align-self: center }
+nav a:hover { text-decoration: underline }
+.brand { margin-right: auto; font-weight: 900; font-size: 19px }
+form { display: flex; align-items: center; background: var(--bg); color: var(--ink); border-radius: 12px; padding-left: 16px; margin-top: 8px }
+form:focus-within { outline: 3px solid var(--on-field) }
+form svg { width: 26px; flex: none; fill: none; stroke: var(--soft); stroke-width: 2.4; stroke-linecap: round }
+#q { flex: 1; height: 62px; border: 0; background: none; font-size: 22px; font-weight: 500; padding: 0 12px; outline: none; appearance: none }
+#q::-webkit-search-cancel-button { display: none }
+#q::placeholder { color: var(--soft); opacity: 1 }
+#clear { width: 52px; height: 52px; border: 0; background: none; font-size: 28px; line-height: 1 }
+.chips { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 8px 0 0; max-width: none }
+.chips button { border: 0; background: none; padding: 0; min-height: 44px; font-weight: 500; text-decoration: underline; text-underline-offset: 4px }
+
+#status { color: var(--soft) }
+#status:empty { display: none }
+#voicebox { display: flex; gap: 10px; align-items: center; margin-bottom: 12px }
+select { height: 44px; border: 1px solid var(--rule); border-radius: 8px; background: var(--bg); padding: 0 10px; max-width: 75vw }
+#results > h2 { margin: 32px 0 4px; font-size: 22px }
+article { border-bottom: 1px solid var(--rule); padding: 22px 0 }
+article > header { background: none; color: inherit; padding: 0; display: flex; align-items: center; gap: 8px }
+article h3 { font-size: 28px; line-height: 1.15; font-weight: 900; margin: 0; overflow-wrap: anywhere }
+.star { margin-left: auto; flex: none; width: 44px; height: 44px; border: 0; background: none; padding: 9px }
+.star svg { display: block; fill: none; stroke: var(--soft); stroke-width: 1.8; stroke-linejoin: round }
+.star[aria-pressed=true] svg { fill: var(--red); stroke: var(--red) }
+.sense { margin-top: 10px }
+.sense > p { color: var(--soft); margin: 0 0 4px; font-size: 15px }
+.sense b { color: var(--ink); font-weight: 700 }
+.term { display: grid; grid-template-columns: minmax(0, 15rem) minmax(0, 1fr) auto; gap: 4px 24px; align-items: center; padding: 10px 0 }
+.term + .term { border-top: 1px dashed var(--rule) }
+.ja { font-size: 32px; line-height: 1.2; font-weight: 700; overflow-wrap: anywhere }
+.ja.long { font-size: 23px }
+.romaji { color: var(--soft); overflow-wrap: anywhere }
+.pitch { display: flex; flex-wrap: wrap; gap: 0 10px }
+.pitch svg { display: block; max-width: 100%; height: auto; overflow: visible }
+.pitch text { font-size: 21px; font-weight: 500; fill: currentColor; text-anchor: middle }
+.pitch text.sm { font-size: 17px }
+.pitch text.p { fill: var(--soft) }
+.pitch path { fill: none; stroke: currentColor; stroke-width: 2.5 }
+.pitch path.p { stroke: var(--soft); stroke-dasharray: 3 3 }
+.pitch circle { fill: currentColor }
+.pitch circle.drop { fill: var(--red) }
+.pitch circle.p { fill: var(--bg); stroke: var(--soft); stroke-width: 2 }
+.kind { font-size: 15px; color: var(--soft) }
+.kind b { color: var(--ink) }
+.kind button { border: 0; background: none; padding: 6px 2px; text-decoration: underline; text-underline-offset: 3px }
+.play { display: flex; gap: 8px; flex-wrap: wrap }
+.play button { min-height: 44px; border-radius: 22px; padding: 0 16px; border: 1.5px solid var(--btn); background: none; font-weight: 700 }
+.play .main { background: var(--btn); color: var(--on-btn); display: flex; align-items: center; gap: 8px }
+.play .main svg { width: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round }
+button.on { background: var(--red) !important; border-color: var(--red) !important; color: var(--bg) !important }
+.uses { display: flex; flex-wrap: wrap; gap: 0 16px }
+.uses button { border: 0; background: none; padding: 0; min-height: 44px; font-size: 18px; font-weight: 500; text-decoration: underline; text-underline-offset: 4px; text-align: start }
+#more { display: block; margin: 24px auto; min-height: 48px; padding: 0 24px; border: 1.5px solid var(--btn); border-radius: 24px; background: none; font-weight: 700 }
+
+.grid3, .grid4 { display: grid; gap: 16px; margin: 20px 0 }
+.grid3 { grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)) }
+.grid4 { grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 28px }
+.tile { background: var(--pale); border: 0; border-radius: 14px; padding: 18px 20px; text-align: start; display: grid; gap: 6px }
+.tile:hover { background: var(--rule) }
+.tile .ja { font-size: 60px; font-weight: 900; line-height: 1.1 }
+.tile .pitch circle.p { fill: var(--pale) }
+.tile strong { font-size: 19px }
+.guide { background: var(--pale) }
+.guide .pitch circle.p { fill: var(--pale) }
+.guide h3 { margin: 8px 0 2px; font-size: 19px }
+.guide .grid4 p { margin: 0 }
+footer { background: var(--field); color: var(--on-field); font-size: 15px }
+footer p:last-child { margin: 0 }
+
+@media (max-width: 860px) {
+  .term { grid-template-columns: minmax(0, 1fr) minmax(0, auto) }
+  .play { grid-column: 1 / -1 }
+}
+@media (max-width: 520px) {
+  .term { grid-template-columns: minmax(0, 1fr) }
+  .grid3 .tile { grid-template-columns: 72px minmax(0, 1fr); align-items: center; column-gap: 16px }
+  .tile .ja { grid-row: span 2 }
+}
