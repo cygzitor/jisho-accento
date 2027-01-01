@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import { splitMorae, toRomaji, pitchPattern, accentType, looseRomaji } from '../docs/js/kana.js';
 import { createEngine, buildLabels } from '../docs/js/synth.js';
 import { createDictionary, baseForms, oneEdit } from '../docs/js/search.js';
+import { polish, toWav } from '../docs/js/audio.js';
 
 const read = p => fs.readFileSync(new URL('../docs/' + p, import.meta.url));
 const dict = createDictionary(JSON.parse(read('data/dizionario.json')));
@@ -117,4 +118,15 @@ test('ricerca', () => {
   assert.equal(dict.search('zzzzqq').words.length, 0);
   assert.ok(baseForms('amiche').includes('amica'));
   assert.ok(oneEdit('csaa', 'casa') && !oneEdit('cane', 'gatto'));
+});
+
+test('il file WAV è valido e non è muto', async () => {
+  const s = polish(engine.render([{ kana: 'ネコ', accent: 1 }]).samples, engine.sampleRate);
+  const v = new DataView(await toWav(s, engine.sampleRate).arrayBuffer());
+  assert.equal(v.getUint32(0), 0x52494646);
+  assert.equal(v.getUint32(24, true), 48000);
+  assert.equal(v.byteLength, 44 + v.getUint32(40, true));
+  let peak = 0;
+  for (let i = 44; i < v.byteLength; i += 2) peak = Math.max(peak, Math.abs(v.getInt16(i, true)));
+  assert.ok(peak > 27000 && peak < 28500, String(peak));
 });

@@ -152,13 +152,14 @@ function search(q) {
 
 async function listen(btn, phrases, text, speed) {
   document.querySelectorAll('button.on').forEach(b => b.classList.remove('on'));
+  document.querySelectorAll('.error').forEach(x => x.remove());
   btn.classList.add('on');
   try {
     const device = $('voice').value;
     await (device ? playDevice(text, device, speed) : play(phrases, speed));
   } catch (e) {
     console.error(e);
-    $('status').textContent = 'Audio non disponibile: controlla la connessione e riprova.';
+    btn.insertAdjacentHTML('afterend', `<span class="error" role="alert">Audio non riuscito (${esc(e.name)}: ${esc(e.message)}). Riprova.</span>`);
   }
   btn.classList.remove('on');
 }

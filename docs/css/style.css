@@ -111,3 +111,5 @@ footer p:last-child { margin: 0 }
   .grid3 .tile { grid-template-columns: 72px minmax(0, 1fr); align-items: center; column-gap: 16px }
   .tile .ja { grid-row: span 2 }
 }
+
+.error { color: var(--red); font-size: 15px; align-self: center }
