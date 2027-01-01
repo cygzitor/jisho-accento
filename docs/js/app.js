@@ -300,7 +300,7 @@ document.addEventListener('click', e => {
     const f = formsOf(t)[b.dataset.form];
     listen(b, [{ kana: f.pron, accent: f.accent }], f.ja, 1);
   } else if (b.dataset.example) {
-    const [ja, , , id] = examples.frasi[b.dataset.example];
+    const [ja, , id] = examples.frasi[b.dataset.example];
     listen(b, null, annotated(ja).map(p => p[0]).join(''), 1, `audio/frasi/${id}.mp3`);
   } else if (b.dataset.variant) {
     chosen.set(t.id, +b.dataset.variant);
