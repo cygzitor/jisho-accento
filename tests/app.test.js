@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { splitMorae, toRomaji, pitchPattern, accentType, looseRomaji } from '../docs/js/kana.js';
 import { createEngine, buildLabels } from '../docs/js/synth.js';
 import { createDictionary, baseForms, oneEdit } from '../docs/js/search.js';
-import { polish, toWav } from '../docs/js/audio.js';
+import { polish, toWav, voiceId } from '../docs/js/audio.js';
 
 const read = p => fs.readFileSync(new URL('../docs/' + p, import.meta.url));
 const dict = createDictionary(JSON.parse(read('data/dizionario.json')));
@@ -129,4 +129,17 @@ test('il file WAV è valido e non è muto', async () => {
   let peak = 0;
   for (let i = 44; i < v.byteLength; i += 2) peak = Math.max(peak, Math.abs(v.getInt16(i, true)));
   assert.ok(peak > 27000 && peak < 28500, String(peak));
+});
+
+test('registrazioni: elenco, file e nomi coincidono', () => {
+  const ids = JSON.parse(read('audio/voce.json'));
+  const files = fs.readdirSync(new URL('../docs/audio/voce/', import.meta.url));
+  assert.deepEqual(files.filter(f => f.endsWith('.mp3')).map(f => f.slice(0, 8)).sort(), ids);
+  assert.equal(files.length, ids.length);
+  const has = new Set(ids);
+  const covered = it => dict.search(it).words[0].senses[0].terms.slice(0, 1).every(({ t }) => {
+    const x = dict.terms[t];
+    return has.has(voiceId(x.pron.split('/').map((kana, i) => ({ kana, accent: x.accents[i] }))));
+  });
+  for (const it of ['gatto', 'acqua', 'mangiare', 'ciao', 'grazie', 'scuola', 'buon compleanno', 'caffè']) assert.ok(covered(it), it);
 });

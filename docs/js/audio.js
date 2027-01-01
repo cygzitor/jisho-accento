@@ -1,10 +1,29 @@
-// Riproduzione: sintesi con accento imposto oppure voce giapponese del dispositivo.
+// Riproduzione, in ordine di preferenza:
+//   1. registrazioni con voce neurale (docs/audio/voce, vedi tools/registra_voce.py)
+//   2. sintesi nel browser con accento imposto, per tutto il resto
+//   3. a scelta dell'utente, la voce giapponese del dispositivo
+import { toKata } from './kana.js';
 import { createEngine } from './synth.js';
 
 // Si usa <audio> e non Web Audio: su iPhone l'interruttore silenzioso azzera
 // Web Audio senza dare errori.
 let player, engine, engineReady, finish, turn = 0;
 const cache = new Map();
+let recorded = new Set();
+
+/** Elenco delle parole registrate; senza, si usa solo la sintesi. */
+export async function loadRecorded() {
+  const r = await fetch('audio/voce.json');
+  if (r.ok) recorded = new Set(await r.json());
+}
+
+/** Nome del file di una registrazione: FNV-1a a 32 bit, come file_id() nello script Python. */
+export function voiceId(phrases) {
+  let h = 0x811c9dc5;
+  for (const c of phrases.map(p => `${toKata(p.kana)}:${p.accent}`).join('/')) h = Math.imul(h ^ c.charCodeAt(0), 0x01000193) >>> 0;
+  return h.toString(16).padStart(8, '0');
+}
+export const isRecorded = phrases => recorded.has(voiceId(phrases));
 
 /** Scarica motore e voce (circa 1 MB) una volta sola. */
 export function preload() {
@@ -63,6 +82,15 @@ export async function play(phrases, speed = 1) {
   const mine = ++turn;
   stop();
   player ??= new Audio();
+  if (isRecorded(phrases)) {
+    try {
+      // Il rallentamento conserva l'altezza della voce, quindi l'accento.
+      return await start(`audio/voce/${voiceId(phrases)}.mp3`, mine, speed < 1 ? 0.65 : 1);
+    } catch (e) {
+      if (mine !== turn) return;
+      console.warn('registrazione non disponibile, uso la sintesi', e);
+    }
+  }
   if (!engine) {
     // Il permesso di suonare vale solo durante il clic: un attimo di silenzio
     // sblocca il riproduttore mentre la voce si scarica.
@@ -71,7 +99,13 @@ export async function play(phrases, speed = 1) {
     await preload();
     if (mine !== turn) return;
   }
-  player.src = urlFor(phrases, speed);
+  await start(urlFor(phrases, speed), mine);
+}
+
+async function start(url, mine, rate = 1) {
+  player.src = url;
+  player.preservesPitch = player.webkitPreservesPitch = true;
+  player.defaultPlaybackRate = player.playbackRate = rate;
   const ended = new Promise((done, fail) => {
     finish = done;
     player.onended = done;

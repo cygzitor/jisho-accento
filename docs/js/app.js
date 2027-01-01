@@ -1,6 +1,6 @@
 import { TYPES, accentType, pitchPattern, splitMorae } from './kana.js';
 import { createDictionary } from './search.js';
-import { play, playDevice, deviceVoices, preload } from './audio.js';
+import { play, playDevice, deviceVoices, isRecorded, loadRecorded, preload } from './audio.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -68,6 +68,7 @@ function termHtml(t, { note = '', particle = false } = {}) {
       <button type="button" class="main" data-play="1" aria-label="Ascolta ${esc(t.ja)}">${SPEAKER}Ascolta</button>
       <button type="button" data-play="0.6" aria-label="Ascolta ${esc(t.ja)} lentamente">Lento</button>
       ${particle ? `<button type="button" data-play="ga" aria-label="Ascolta ${esc(t.ja)} con la particella ga">+ <span lang="ja">が</span></button>` : ''}
+      ${isRecorded(phrasesOf(t)) ? '' : '<span class="synthetic">voce sintetica</span>'}
     </div></div>`;
 }
 
@@ -170,7 +171,7 @@ function fillVoices() {
   const vs = deviceVoices();
   $('voicebox').hidden = !vs.length;
   const saved = store.get('voce', '');
-  $('voice').innerHTML = '<option value="">Accento preciso (consigliata)</option>'
+  $('voice').innerHTML = '<option value="">Accento preciso (Kyushu Sora)</option>'
     + vs.map(v => `<option value="${esc(v.voiceURI)}">Dispositivo: ${esc(v.name)}</option>`).join('');
   $('voice').value = vs.some(v => v.voiceURI === saved) ? saved : '';
 }
@@ -238,7 +239,7 @@ fillVoices();
 globalThis.speechSynthesis?.addEventListener?.('voiceschanged', fillVoices);
 
 try {
-  const res = await fetch('data/dizionario.json');
+  const [res] = await Promise.all([fetch('data/dizionario.json'), loadRecorded().catch(() => {})]);
   if (!res.ok) throw new Error(res.status);
   dict = createDictionary(await res.json());
   $('status').textContent = '';

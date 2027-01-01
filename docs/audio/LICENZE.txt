@@ -1,3 +1,12 @@
+voce/*.mp3 — VOICEVOX:九州そら
+
+Registrazioni generate con VOICEVOX. Uso commerciale e non commerciale consentito
+indicando «VOICEVOX:九州そら» in un punto visibile. Sono vietati, tra gli altri, gli usi
+contrari al buon costume, politici o religiosi, di disinformazione. Chi riutilizza i file
+deve rispettare le stesse condizioni:
+  https://zunko.jp/con_ongen_kiyaku.html
+  https://github.com/VOICEVOX/voicevox_vvm/blob/main/TERMS.txt
+
 synth.wasm contiene hts_engine API, con questa licenza:
 
 /* ----------------------------------------------------------------- */
