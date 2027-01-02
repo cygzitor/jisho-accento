@@ -34,6 +34,7 @@ Per pubblicarlo su GitHub Pages: Settings → Pages → Deploy from a branch, ca
 | `tools/build_data.py` | genera `docs/data/dizionario.json` |
 | `tools/integrazioni.json` | voci corrette o aggiunte a mano: sostituiscono quelle importate |
 | `tools/info_parole.py`, `tools/jlpt_base.json` | livello JLPT, registro, classe del verbo |
+| `docs/data/uso.json` | spiegazioni «Quale scegliere?», scritte a mano (da un’IA): `parola: {intro, uso: [[giapponese, spiegazione]]}`, oppure il nome di un’altra voce |
 | `tools/verbi_italiani.py` | genera `docs/data/verbi.json` |
 | `tools/esempi.py` | genera `docs/data/esempi.json` |
 | `tools/coniugazioni.mjs` | elenca le forme coniugate da registrare |
@@ -55,6 +56,7 @@ python3 tools/build_data.py package accents.txt jmdict-eng-3.6.2.json kanjidb.sq
 
 - Circa il 60% dei termini giapponesi ha un accento attestato; gli altri, soprattutto frasi, sono stimati.
 - Parte delle traduzioni di partenza è scritta da un'IA.
+- Le spiegazioni d’uso sono scritte da un’IA e non riviste da un madrelingua.
 - Le 2.000 parole italiane più comuni sono state rilette da un'IA e corrette; le altre no.
 - L'accento delle forme coniugate è calcolato con regole. I livelli JLPT non sono ufficiali.
 - Molte frasi giapponesi e italiane sono collegate attraverso una terza lingua, quindi la traduzione può essere libera.

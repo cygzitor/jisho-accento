@@ -100,7 +100,13 @@ def split_gloss(g):
                 yield term, note
 
 
+# Letture che l'analizzatore sbaglia quando la parola è da sola.
+READINGS = {"毛": "け", "辛い": "からい", "留まる": "とどまる"}
+
+
 def analyse(term, accents):
+    if term in READINGS:
+        term += "{" + READINGS[term] + "}"
     hint = re.search(r"\{(.+)\}", term)
     if hint:  # lettura imposta a mano: 縁{ふち}
         term, reading = term[:hint.start()].lstrip("〜"), kata(hint[1])
@@ -181,7 +187,7 @@ def main(src, accents_path, jmdict, kanjidb):
     for name in ("dict-1.json", "dict-2.json"):
         raw.update(json.loads((Path(src) / name).read_text(encoding="utf-8")))
     extra = json.loads((ROOT / "tools/integrazioni.json").read_text(encoding="utf-8"))
-    raw.update({k: [[[p, g] for p, g in v], 9] for k, v in extra.items()})
+    raw.update({k: [[list(s) for s in v], 9] for k, v in extra.items()})
     accents = load_accents(accents_path)
     info = Info(jmdict, kanjidb)
 
@@ -222,7 +228,7 @@ def main(src, accents_path, jmdict, kanjidb):
                     pos_list.append(label)
                 senses.append([pos_list.index(label), note, ts])
         if it in extra:
-            want = sum(len([p for p in re.split("、", re.sub(r"\([^()]*\)", "", g)) if p]) for _, g in extra[it])
+            want = sum(len([p for p in re.split("、", re.sub(r"\([^()]*\)", "", g)) if p]) for _, g, *_ in extra[it])
             got = sum(len(s[2]) for s in senses)
             if got < want:
                 print(f"  {it}: {want - got} traduzioni perse", file=sys.stderr)

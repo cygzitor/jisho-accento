@@ -236,3 +236,19 @@ test('voci del dispositivo: niente doppioni, resta la migliore', () => {
   assert.deepEqual(uris([v('Kyoko', 'x.compact.Kyoko'), v('Kyoko', 'x.enhanced.Kyoko'), v('Otoya', 'o')]), ['x.enhanced.Kyoko', 'o']);
   assert.deepEqual(uris([v('Kyoko (Enhanced)', 'b'), v('Kyoko', 'a')]), ['b']);
 });
+
+test("spiegazioni d'uso: ogni parola esiste e si può ascoltare", () => {
+  const uso = JSON.parse(read('data/uso.json'));
+  const words = new Set(dict.words.map(w => w.it));
+  const keys = new Set(dict.terms.flatMap(t => [t.plain, `${t.plain}|${t.hira}`]));
+  for (const [it, n] of Object.entries(uso)) {
+    assert.ok(words.has(it), it);
+    if (typeof n === 'string') { assert.ok(uso[n]?.uso, `${it} → ${n}`); continue; }
+    assert.ok(n.uso.length > 0, it);
+    assert.equal(new Set(n.uso.map(u => u[0])).size, n.uso.length, it);
+    for (const [ja, text] of n.uso) {
+      assert.ok(keys.has(ja.replace('〜', '').replace(/\{(.*)\}/, '|$1')), `${it}: ${ja}`);
+      assert.ok(text.length > 3, `${it}: ${ja}`);
+    }
+  }
+});

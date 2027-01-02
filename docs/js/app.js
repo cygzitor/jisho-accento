@@ -16,6 +16,7 @@ const SPEAKER = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3
 const STAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 2.7 5.7 6.3.8-4.6 4.3 1.2 6.2L12 17l-5.6 3 1.2-6.2L3 9.5l6.3-.8z"/></svg>';
 
 let examples = { frasi: [], per: {} };
+let usage = {}, usageOf = new Map(), termByJa = new Map();
 let dict, view = [], shown = 0, page = PAGE;
 const browse = { kind: 'tutte', letter: 'a', prefix: '' };
 let favorites = store.get('preferiti', []);
@@ -110,7 +111,47 @@ function examplesHtml(t) {
   }).join('');
 }
 
-function termHtml(t, { note = '', particle = false } = {}) {
+// ---------- Uso: quale traduzione scegliere ----------
+
+/** «四{よん}» → chiave; senza lettura vale il primo termine scritto così. */
+const jaKey = s => s.replace('〜', '').replace(/\{(.*)\}/, '|$1');
+const noteOf = it => typeof usage[it] === 'string' ? usage[usage[it]] : usage[it];
+/** Segna i pezzi in giapponese, così si leggono e si scrivono con il carattere giusto. */
+const mixed = s => esc(s).replace(/[〜぀-ヿ㐀-鿿々][〜぀-ヿ㐀-鿿々、。？…]*/g, '<span lang="ja">$&</span>');
+
+function indexUsage() {
+  for (const t of dict.terms) {
+    for (const k of [t.plain, `${t.plain}|${t.hira}`]) if (!termByJa.has(k)) termByJa.set(k, t);
+  }
+  for (const [it, n] of Object.entries(usage)) {
+    if (typeof n === 'string') continue;
+    for (const [ja, text] of n.uso) {
+      const t = termByJa.get(jaKey(ja));
+      if (t) usageOf.set(t.id, [...(usageOf.get(t.id) ?? []), [it, text]]);
+    }
+  }
+}
+
+const useHtml = (t, it) => {
+  const main = typeof usage[it] === 'string' ? usage[it] : it;
+  const all = usageOf.get(t.id) ?? [];
+  return it ? all.filter(([w]) => w === main).map(([, text]) => `<p class="use">${mixed(text)}</p>`).join('')
+    : all.slice(0, 4).map(([w, text]) => `<p class="use"><button type="button" data-q="${esc(w)}">${esc(w)}</button> ${mixed(text)}</p>`).join('');
+};
+
+function usageHtml(it) {
+  const n = noteOf(it);
+  if (!n) return '';
+  const rows = n.uso.map(([ja, text]) => {
+    const t = termByJa.get(jaKey(ja));
+    return t ? `<div class="example"><button type="button" data-use="${t.id}" aria-label="Ascolta ${esc(t.ja)}">${SPEAKER}</button>
+      <div><p lang="ja">${rubyHtml(t.ja, t.reading)}</p><p>${mixed(text)}</p></div></div>` : '';
+  }).join('');
+  return `<div class="usage">${n.intro ? `<p>${mixed(n.intro)}</p>` : ''}
+    <details><summary>Quale scegliere? Confronta ${n.uso.length} parole</summary>${rows}</details></div>`;
+}
+
+function termHtml(t, { note = '', particle = false, it = '' } = {}) {
   return `<div class="term" data-term="${t.id}" data-p="${+particle}">
     <div><div class="ja${t.ja.length > 7 ? ' long' : ''}" lang="ja">${rubyHtml(t.ja, t.reading)}</div>
       <div class="romaji">${esc(t.romaji)}${note ? ` · ${esc(note)}` : ''}</div>${infoHtml(t)}</div>
@@ -120,7 +161,7 @@ function termHtml(t, { note = '', particle = false } = {}) {
       <button type="button" data-play="0.6" aria-label="Ascolta ${esc(t.ja)} lentamente">Lento</button>
       ${particle ? `<button type="button" data-play="ga" aria-label="Ascolta ${esc(t.ja)} con la particella ga">+ <span lang="ja">が</span></button>` : ''}
       ${isRecorded(phrasesOf(t)) ? '' : '<span class="synthetic">voce sintetica</span>'}
-    </div>${moreHtml(t)}</div>`;
+    </div>${useHtml(t, it)}${moreHtml(t)}</div>`;
 }
 
 const canTakeGa = (t, pos) => /^nome|pronome/.test(pos) && t.accents.length === 1 && !/[のなにで]$/.test(t.ja) && !t.ja.startsWith('〜');
@@ -128,9 +169,9 @@ const canTakeGa = (t, pos) => /^nome|pronome/.test(pos) && t.accents.length === 
 function wordHtml(w) {
   const on = favorites.includes(w.it);
   return `<article data-word="${esc(w.it)}"><header><h3>${esc(w.it)}</h3>
-    <button type="button" class="star" aria-pressed="${on}" aria-label="Preferito: ${esc(w.it)}">${STAR}</button></header>
+    <button type="button" class="star" aria-pressed="${on}" aria-label="Preferito: ${esc(w.it)}">${STAR}</button></header>${usageHtml(w.it)}
     ${w.senses.map(s => `<div class="sense"><p>${[s.pos && `<b>${esc(s.pos)}</b>`, esc(s.note)].filter(Boolean).join(' · ')}</p>
-      ${s.terms.map(({ t, note }) => termHtml(dict.terms[t], { note, particle: canTakeGa(dict.terms[t], s.pos) })).join('')}</div>`).join('')}
+      ${s.terms.map(({ t, note }) => termHtml(dict.terms[t], { note, it: w.it, particle: canTakeGa(dict.terms[t], s.pos) })).join('')}</div>`).join('')}
   </article>`;
 }
 
@@ -296,6 +337,9 @@ document.addEventListener('click', e => {
     const ph = phrasesOf(t);
     remember();
     listen(b, ga ? withGa(ph) : ph, t.plain + (ga ? 'が' : ''), ga ? 1 : +b.dataset.play);
+  } else if (b.dataset.use) {
+    const u = dict.terms[b.dataset.use];
+    listen(b, phrasesOf(u), u.plain, 1);
   } else if (b.dataset.form) {
     const f = formsOf(t)[b.dataset.form];
     listen(b, [{ kana: f.pron, accent: f.accent }], f.ja, 1);
@@ -346,10 +390,12 @@ globalThis.speechSynthesis?.addEventListener?.('voiceschanged', fillVoices);
 
 try {
   const json = f => fetch(f).then(r => r.ok ? r.json() : undefined).catch(() => undefined);
-  const [res, verbs, ex] = await Promise.all([fetch('data/dizionario.json'), json('data/verbi.json'), json('data/esempi.json'), loadRecorded().catch(() => {})]);
+  const [res, verbs, ex, uso] = await Promise.all([fetch('data/dizionario.json'), json('data/verbi.json'), json('data/esempi.json'), json('data/uso.json'), loadRecorded().catch(() => {})]);
   examples = ex ?? examples;
   if (!res.ok) throw new Error(res.status);
   dict = createDictionary(await res.json(), verbs);
+  usage = uso ?? usage;
+  indexUsage();
   $('status').textContent = '';
   render();
   setTimeout(() => preload().catch(() => {}), 300);
