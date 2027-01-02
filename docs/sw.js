@@ -2,7 +2,7 @@
 // le registrazioni si salvano quando si ascoltano o si aggiungono ai preferiti.
 const APP = 'app-1', VOICE = 'voce-1', MAX_VOICE = 4000;
 const SHELL = ['./', 'css/style.css', 'js/app.js', 'js/audio.js', 'js/conjugate.js', 'js/furigana.js', 'js/kana.js',
-  'js/search.js', 'js/synth.js', 'data/dizionario.json', 'data/verbi.json', 'data/esempi.json', 'data/uso.json', 'data/argomenti.json', 'audio/voce.bin',
+  'js/search.js', 'js/synth.js', 'data/dizionario.json', 'data/verbi.json', 'data/esempi.json', 'data/uso.json', 'data/argomenti.json', 'data/kanji.json', 'data/tratti.json', 'audio/voce.bin',
   'audio/synth.wasm', 'audio/mei_normal.htsvoice', 'manifest.json', 'icone/icona-192.png'];
 
 self.addEventListener('install', e => {

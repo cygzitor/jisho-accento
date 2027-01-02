@@ -276,3 +276,15 @@ test("spiegazioni d'uso: ogni parola esiste e si può ascoltare", () => {
     }
   }
 });
+
+test('ogni kanji del dizionario ha una scheda completa', () => {
+  const { kanji, parti } = JSON.parse(read('data/kanji.json')), strokes = JSON.parse(read('data/tratti.json'));
+  const used = new Set(dict.terms.flatMap(t => t.ja.match(/[㐀-鿿]/gu) ?? []));
+  const bad = [...used].filter(k => {
+    const [meaning, on, kun, n, , , , radical, parts] = kanji[k] ?? [];
+    return !meaning || !(on.length + kun.length) || !n || !radical || parts.some(p => !kanji[p] && !parti[p]);
+  });
+  assert.deepEqual(bad, []);
+  assert.ok([...used].filter(k => !strokes[k]).length < 15);
+  assert.equal(strokes['語'].length, 14);
+});

@@ -1,4 +1,4 @@
-import { TYPES, accentType, pitchPattern, splitMorae } from './kana.js';
+import { TYPES, accentType, pitchPattern, splitMorae, toRomaji } from './kana.js';
 import { KINDS, createDictionary, initial, pickTerm, readTopics } from './search.js';
 import { conjugate } from './conjugate.js';
 import { annotated, furigana } from './furigana.js';
@@ -72,7 +72,10 @@ const CLASSES = {
 };
 
 /** Parola con la lettura in piccolo sopra i kanji. */
-const rubyParts = parts => parts.map(([t, r]) => r ? `<ruby>${esc(t)}<rt>${esc(r)}</rt></ruby>` : esc(t)).join('');
+const rubyParts = parts => parts.map(([t, r]) => r ? `<ruby>${kanjiLinks(t)}<rt>${esc(r)}</rt></ruby>` : kanjiLinks(t)).join('');
+const KANJI = /[㐀-鿿]/gu;
+/** Ogni kanji porta alla sua scheda. */
+const kanjiLinks = (s, cls = 'k') => esc(s).replace(KANJI, k => `<a class="${cls}" href="#kanji=${k}" title="Scheda del kanji ${k}">${k}</a>`);
 const rubyHtml = (ja, reading) => rubyParts(furigana(ja, reading) ?? [[ja, '']]);
 
 function infoHtml(t) {
@@ -184,6 +187,76 @@ function reverseHtml(t) {
     <div class="uses">${its.map(it => `<button type="button" data-q="${esc(it)}">${esc(it)}</button>`).join('')}</div></article>`;
 }
 
+// ---------- Scheda di un kanji ----------
+
+let kanji, strokes, wordsWith, commonWords;
+const GRADE = ['', '1ª elementare', '2ª elementare', '3ª elementare', '4ª elementare', '5ª elementare', '6ª elementare', 'scuole medie', 'scuole superiori'];
+
+async function loadKanji() {
+  const json = async f => { const r = await fetch(f); if (!r.ok) throw new Error(r.status); return r.json(); };
+  const [info, drawings] = await Promise.all([json('data/kanji.json'), json('data/tratti.json').catch(() => ({}))]);
+  wordsWith = new Map();
+  for (const t of dict.terms) {
+    if (t.uses.length) for (const k of new Set(t.ja.match(KANJI))) wordsWith.has(k) ? wordsWith.get(k).push(t) : wordsWith.set(k, [t]);
+  }
+  strokes = drawings;
+  kanji = info;
+}
+
+/** I tratti si disegnano uno dopo l'altro; i numeri dicono l'ordine. */
+function strokesHtml(k) {
+  const ds = strokes[k];
+  if (!ds) return `<div class="glyph" lang="ja">${k}</div>`;
+  const nums = ds.map((d, i) => { const [, x, y] = d.match(/^M\s*([\d.]+)[\s,]+([\d.]+)/i); return `<text x="${Math.max(3, x - 5)}" y="${Math.max(7, y - 1)}">${i + 1}</text>`; });
+  return `<div><svg class="strokes" viewBox="0 0 109 109" role="img" aria-label="Ordine dei ${ds.length} tratti di ${k}">
+    <path class="grid" d="M54.5 2v105M2 54.5h105"/>${ds.map(d => `<path class="ghost" d="${d}"/>`).join('')}
+    ${ds.map((d, i) => `<path class="ink" pathLength="1" style="animation-delay:${(i * .45).toFixed(2)}s" d="${d}"/>`).join('')}${nums.join('')}</svg>
+    <button type="button" data-redraw>Rivedi i tratti</button></div>`;
+}
+
+function kanjiHtml(k) {
+  const [meaning, on, kun, n, grade, jlpt, freq, radical, parts, similar] = kanji.kanji[k];
+  const nameOf = p => kanji.kanji[p]?.[0] ?? kanji.parti[p] ?? '';
+  const read = (label, rs) => rs.length ? `<dt>${label}</dt><dd>${rs.map(r => {
+    const rare = r.endsWith('*'), s = r.replace('*', ''), [root, oku = ''] = s.replace(')', '').split('(');
+    return `<span><b lang="ja">${esc(root)}${oku && `<i>${esc(oku)}</i>`}</b> ${esc(toRomaji(root + oku))}${rare ? ' (rara)' : ''}</span>`;
+  }).join('')}</dd>` : '';
+  const tile = p => { const inner = `<b lang="ja">${p}</b> ${esc(nameOf(p))}`; return kanji.kanji[p] && p !== k ? `<a href="#kanji=${p}">${inner}</a>` : `<span>${inner}</span>`; };
+  return `<article class="kanji"><header><h3><span lang="ja">${k}</span> ${esc(meaning)}</h3></header>
+    <div class="kanjigrid">${strokesHtml(k)}<div>
+      <div class="tags">${[jlpt && `JLPT N${jlpt}`, `${n} ${n === 1 ? 'tratto' : 'tratti'}`, grade && `si studia: ${GRADE[grade]}`, freq && `${freq}º più usato nei giornali`]
+        .filter(Boolean).map(x => `<span class="tag">${x}</span>`).join('')}</div>
+      <dl>${read('Lettura cinese (on)', on)}${read('Lettura giapponese (kun)', kun)}
+        ${radical ? `<dt>Radicale</dt><dd class="tiles">${tile(radical)}</dd>` : ''}
+        ${parts.length ? `<dt>Parti</dt><dd class="tiles">${parts.map(tile).join('')}</dd>` : ''}
+        ${similar.length ? `<dt>Da non confondere con</dt><dd class="tiles">${similar.map(tile).join('')}</dd>` : ''}</dl></div></div></article>`;
+}
+
+/** La voce italiana più comune per un termine: a parità o quasi, quella che sta in un argomento (mangiare, non cibarsi). */
+function usualWord(t) {
+  commonWords ??= new Set([...topics.values()].flatMap(gs => [...gs.values()].flatMap(g => [...g.keys()])));
+  const score = u => u.rank - (commonWords.has(dict.words[u.w].it) ? 3 : 0);
+  return dict.words[t.uses.reduce((a, b) => score(b) < score(a) ? b : a).w];
+}
+
+function renderKanji(k) {
+  if (!kanji) {
+    setView([], 'Carico la scheda…');
+    loadKanji().then(() => { if (here.page === `#kanji=${k}` && !here.q) restore(); }, e => {
+      console.error(e);
+      if (here.page === `#kanji=${k}`) $('status').textContent = 'Non riesco a caricare la scheda. Controlla la connessione e riprova.';
+    });
+    return;
+  }
+  if (!kanji.kanji[k]) return setView([], `Non ho una scheda per «${k}».`);
+  // Prima il kanji da solo, poi le parole più utili per chi studia.
+  const words = [...wordsWith.get(k) ?? []].sort((a, b) => (b.ja === k) - (a.ja === k) || (b.jlpt || 0) - (a.jlpt || 0)
+    || b.attested - a.attested || a.ja.length - b.ja.length || a.id - b.id);
+  const n = words.length;
+  setView([{ html: () => kanjiHtml(k) }, ...(n ? [{ title: n === 1 ? `Una parola con ${k}` : `${n.toLocaleString('it', { useGrouping: 'always' })} parole con ${k}` }] : []),
+    ...words.map(t => ({ html: () => rowHtml(usualWord(t), t, t.ja) }))], '', 62);
+}
+
 // ---------- Viste ----------
 
 function showMore() {
@@ -200,8 +273,8 @@ function setView(items, status, size = PAGE) {
   showMore();
 }
 
-function rowHtml(w, t) {
-  return `<button type="button" class="row" data-q="${esc(w.it)}"><b>${esc(w.it)}</b>
+function rowHtml(w, t, q = w.it) {
+  return `<button type="button" class="row" data-q="${esc(q)}"><b>${esc(w.it)}</b>
     <span lang="ja">${esc(t.ja)}</span><span class="romaji">${esc(t.romaji)}</span></button>`;
 }
 
@@ -266,14 +339,16 @@ function render() {
   if (!dict) return;
   const q = here.q, favs = !q && here.page === '#preferiti';
   const index = !q && here.page === '#elenco';
+  const k = !q && kanjiOf(here.page);
   $('clear').hidden = !$('q').value;
-  document.body.classList.toggle('searching', !!q || favs || index);
-  const back = q && backLabel(here.from);
+  document.body.classList.toggle('searching', !!(q || favs || index || k));
+  const back = (q || k) && backLabel(here.from);
   $('back').hidden = !back;
   $('back').textContent = back ? `← ${back}` : '';
   $('index').hidden = !index;
-  $('results').classList.toggle('rows', index);
+  $('results').classList.toggle('rows', !!(index || k));
   if (index) return renderIndex();
+  if (k) return renderKanji(k);
   if (favs) {
     const ws = favorites.map(f => dict.word(f)).filter(Boolean);
     return setView(ws.map(w => ({ html: () => wordHtml(w) })),
@@ -285,6 +360,7 @@ function render() {
   const ja = r.terms.slice(0, it.length ? 10 : 200).map(t => ({ html: () => reverseHtml(t) }));
   // Una parola italiana esatta vince; altrimenti «neko» è più probabilmente rōmaji.
   const title = { title: `In giapponese si legge «${q}»` };
+  if ([...q].length === 1 && q.match(KANJI)) ja.unshift({ html: () => `<p class="tokanji"><a href="#kanji=${q}">Scheda del kanji ${q}</a>: tratti, letture e parole</p>` });
   const items = !it.length ? ja : !ja.length ? it
     : r.exact ? [...it.slice(0, 6), title, ...ja, ...(it.length > 6 ? [{ title: 'Altre voci italiane' }, ...it.slice(6)] : [])]
       : [...ja, { title: 'Voci italiane' }, ...it];
@@ -311,13 +387,20 @@ function remember() {
 let here = readHash();
 let saving;
 
+const kanjiOf = page => /^#kanji=(.)$/u.exec(page)?.[1];
+
 function readHash() {
   const [, q] = location.hash.match(/^#cerca=(.*)/) ?? [];
-  if (q === undefined) return { page: location.hash || '#inizio', q: '' };
+  if (q === undefined) {
+    let page = location.hash || '#inizio';
+    try { page = decodeURIComponent(page); } catch { page = '#inizio'; }
+    return { page, q: '' };
+  }
   try { return { page: '#inizio', q: decodeURIComponent(q).trim(), done: true }; } catch { return { page: '#inizio', q: '' }; }
 }
 
 const backLabel = from => !from ? '' : from.q ? `Torna a «${from.q}»`
+  : kanjiOf(from.page) ? `Torna al kanji ${kanjiOf(from.page)}`
   : { '#elenco': 'Torna all’elenco', '#preferiti': 'Torna ai preferiti' }[from.page] ?? '';
 
 /** Safari rifiuta troppi cambi di cronologia in pochi secondi: in quel caso si naviga lo stesso. */
@@ -430,14 +513,14 @@ history.scrollRestoration = 'manual';
 addEventListener('popstate', e => { clearTimeout(timer); here = e.state ?? readHash(); restore(); });
 addEventListener('scroll', savePlaceSoon, { passive: true });
 addEventListener('pagehide', savePlace);
-// I link della barra escono dalla ricerca anche quando l'hash non cambia.
-document.querySelector('nav').addEventListener('click', e => {
-  const a = e.target.closest('a');
+// I link interni (barra e kanji) escono dalla ricerca anche quando l'hash non cambia.
+document.addEventListener('click', e => {
+  const a = e.target.closest('a[href^="#"]');
   if (!a || e.ctrlKey || e.metaKey || e.shiftKey) return;
   e.preventDefault();
   clearTimeout(timer);
   $('q').value = '';
-  go(a.hash);
+  go(a.getAttribute('href'));
   render();
   if (a.hash === '#guida') $('guida').scrollIntoView(); else scrollTo(0, 0);
 });
@@ -448,7 +531,8 @@ document.addEventListener('click', e => {
   const b = e.target.closest('button');
   if (!b) return;
   const row = b.closest('.term'), t = row && dict.terms[row.dataset.term];
-  if (b.dataset.play) {
+  if ('redraw' in b.dataset) { const s = b.previousElementSibling; s.replaceWith(s.cloneNode(true)); }
+  else if (b.dataset.play) {
     const ga = b.dataset.play === 'ga';
     const ph = phrasesOf(t);
     remember();
