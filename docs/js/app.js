@@ -1,5 +1,5 @@
 import { TYPES, accentType, pitchPattern, splitMorae } from './kana.js';
-import { KINDS, createDictionary, initial } from './search.js';
+import { KINDS, createDictionary, initial, pickTerm, readTopics } from './search.js';
 import { conjugate } from './conjugate.js';
 import { annotated, furigana } from './furigana.js';
 import { play, playUrl, saveVoice, playDevice, deviceVoices, voiceName, isRecorded, loadRecorded, preload } from './audio.js';
@@ -18,7 +18,8 @@ const STAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 2.7 5.7
 let examples = { frasi: [], per: {} };
 let usage = {}, usageOf = new Map(), termByJa = new Map();
 let dict, view = [], shown = 0, page = PAGE;
-const browse = { kind: 'tutte', letter: 'a', prefix: '' };
+const browse = { kind: 'tutte', topic: '', group: '', level: 0, letter: 'a', prefix: '' };
+let topics = new Map();
 let favorites = store.get('preferiti', []);
 let recent = store.get('recenti', []);
 const chosen = new Map(); // termine → variante di accento scelta
@@ -199,31 +200,65 @@ function setView(items, status, size = PAGE) {
   showMore();
 }
 
-function rowHtml(w) {
-  const t = dict.terms[w.senses[0].terms[0].t];
+function rowHtml(w, t) {
   return `<button type="button" class="row" data-q="${esc(w.it)}"><b>${esc(w.it)}</b>
     <span lang="ja">${esc(t.ja)}</span><span class="romaji">${esc(t.romaji)}</span></button>`;
 }
+
+/** I menu sopra l'elenco. Con un filtro attivo si parte da tutte le lettere. */
+for (const id of ['topic', 'kind', 'level']) {
+  $(id).addEventListener('change', e => {
+    browse[id] = id === 'level' ? +e.target.value : e.target.value;
+    if (id === 'topic') { browse.group = ''; $('groups').scrollLeft = 0; }
+    browse.letter = '';
+    renderIndex();
+  });
+}
+
+const option = (value, label, on) => `<option value="${esc(value)}"${on ? ' selected' : ''}>${esc(label)}</option>`;
 
 function renderIndex() {
   const num = n => n.toLocaleString('it', { useGrouping: 'always' });
   const pill = (attr, value, on, label, off) =>
     `<button type="button" data-${attr}="${esc(value)}" aria-pressed="${on}"${off ? ' disabled' : ''}>${esc(label)}</button>`;
-  const all = dict.alphabetical.filter(KINDS[browse.kind]);
-  const byLetter = Map.groupBy ? Map.groupBy(all, w => initial(w.key))
-    : all.reduce((m, w) => m.set(initial(w.key), [...(m.get(initial(w.key)) ?? []), w]), new Map());
-  const inLetter = byLetter.get(browse.letter) ?? [];
+  const topic = topics.get(browse.topic);
+  if (!topic?.has(browse.group)) browse.group = '';
+  const groups = topic && (browse.group ? [topic.get(browse.group)] : [...topic.values()]);
+  const shownAs = new Map();
+  for (const w of dict.alphabetical) {
+    const t = pickTerm(w, dict.terms, { kind: browse.kind, groups, level: browse.level });
+    if (t) shownAs.set(w, t);
+  }
+  const all = [...shownAs.keys()];
+  const byLetter = new Map();
+  for (const w of all) {
+    const l = initial(w.key);
+    byLetter.has(l) ? byLetter.get(l).push(w) : byLetter.set(l, [w]);
+  }
+  const few = all.length <= INDEX_PAGE; // con pochi risultati le lettere non servono
+  if (few || !byLetter.has(browse.letter)) browse.letter = '';
+  const inLetter = browse.letter ? byLetter.get(browse.letter) : all;
   const two = w => w.key.slice(0, 2).trim();
-  const prefixes = browse.letter === '#' ? [] : [...new Set(inLetter.map(two))].filter(p => /^[a-z]{2}$/.test(p)).sort();
+  // Le prime due lettere servono solo quando la lista è lunga.
+  const prefixes = !/^[a-z]$/.test(browse.letter) || inLetter.length <= INDEX_PAGE ? []
+    : [...new Set(inLetter.map(two))].filter(p => /^[a-z]{2}$/.test(p)).sort();
   if (!prefixes.includes(browse.prefix)) browse.prefix = '';
   const list = browse.prefix ? inLetter.filter(w => two(w) === browse.prefix) : inLetter;
-  $('kinds').innerHTML = Object.keys(KINDS).map(k => pill('kind', k, k === browse.kind, k[0].toUpperCase() + k.slice(1))).join('');
-  $('letters').innerHTML = [...'abcdefghijklmnopqrstuvwxyz', ...(byLetter.has('#') ? ['#'] : [])]
-    .map(l => pill('letter', l, l === browse.letter, l === '#' ? '0-9' : l.toUpperCase(), !byLetter.has(l))).join('');
+  $('kind').innerHTML = Object.entries(KINDS).map(([k, { label }]) => option(k, label, k === browse.kind)).join('');
+  $('topic').innerHTML = [option('', 'Tutti', !topic), ...[...topics.keys()].map(t => option(t, t, t === browse.topic))].join('');
+  $('topic').closest('label').hidden = !topics.size;
+  $('level').innerHTML = [[0, 'Tutti'], [5, 'N5 (base)'], [4, 'N4'], [3, 'N3'], [2, 'N2'], [1, 'N1 (avanzato)']]
+    .map(([v, l]) => option(v, l, v === browse.level)).join('');
+  $('groups').innerHTML = topic ? [pill('group', '', !browse.group, 'Tutto'), ...[...topic.keys()].map(g => pill('group', g, g === browse.group, g))].join('') : '';
+  $('reset').hidden = browse.kind === 'tutte' && !topic && !browse.level;
+  $('letters').innerHTML = few ? '' : [pill('letter', '', !browse.letter, 'Tutte'),
+    ...[...'abcdefghijklmnopqrstuvwxyz', ...(dict.alphabetical.some(w => initial(w.key) === '#') ? ['#'] : [])]
+      .map(l => pill('letter', l, l === browse.letter, l === '#' ? '0-9' : l.toUpperCase(), !byLetter.has(l)))].join('');
   $('prefixes').innerHTML = prefixes.length > 1
     ? [pill('prefix', '', !browse.prefix, 'Tutte'), ...prefixes.map(p => pill('prefix', p, p === browse.prefix, p[0].toUpperCase() + p[1]))].join('') : '';
-  $('count').textContent = `${num(list.length)} voci su ${num(all.length)}. Tocca una voce per vedere l’accento e ascoltarla.`;
-  setView(list.map(w => ({ html: () => rowHtml(w) })), '', INDEX_PAGE);
+  $('count').textContent = !all.length ? 'Nessuna voce con questi filtri. Prova a toglierne uno.'
+    : `${num(list.length)} ${list.length === 1 ? 'voce' : 'voci'}${list.length < all.length ? ` su ${num(all.length)}` : ''}. Tocca una voce per vedere l’accento e ascoltarla.`;
+  setView(list.map(w => ({ html: () => rowHtml(w, shownAs.get(w)) })), '', INDEX_PAGE);
 }
 
 function render() {
@@ -357,8 +392,9 @@ document.addEventListener('click', e => {
   } else if (b.dataset.q) search(b.dataset.q);
   else if (b.closest('#index')) {
     const group = b.parentElement.id;
-    if (b.dataset.kind) browse.kind = b.dataset.kind;
-    else if (b.dataset.letter) { browse.letter = b.dataset.letter; browse.prefix = ''; $('prefixes').scrollLeft = 0; }
+    if (b.id === 'reset') { Object.assign(browse, { kind: 'tutte', topic: '', group: '', level: 0, letter: 'a', prefix: '' }); renderIndex(); $('topic').focus(); return; }
+    if ('group' in b.dataset) { browse.group = b.dataset.group; browse.letter = ''; }
+    else if ('letter' in b.dataset) { browse.letter = b.dataset.letter; browse.prefix = ''; $('prefixes').scrollLeft = 0; }
     else browse.prefix = b.dataset.prefix;
     renderIndex();
     $(group).querySelector('[aria-pressed=true]')?.focus({ preventScroll: true }); // i pulsanti sono stati ridisegnati
@@ -390,12 +426,13 @@ globalThis.speechSynthesis?.addEventListener?.('voiceschanged', fillVoices);
 
 try {
   const json = f => fetch(f).then(r => r.ok ? r.json() : undefined).catch(() => undefined);
-  const [res, verbs, ex, uso] = await Promise.all([fetch('data/dizionario.json'), json('data/verbi.json'), json('data/esempi.json'), json('data/uso.json'), loadRecorded().catch(() => {})]);
+  const [res, verbs, ex, uso, arg] = await Promise.all([fetch('data/dizionario.json'), json('data/verbi.json'), json('data/esempi.json'), json('data/uso.json'), json('data/argomenti.json'), loadRecorded().catch(() => {})]);
   examples = ex ?? examples;
   if (!res.ok) throw new Error(res.status);
   dict = createDictionary(await res.json(), verbs);
   usage = uso ?? usage;
   indexUsage();
+  topics = readTopics(arg ?? []);
   $('status').textContent = '';
   render();
   setTimeout(() => preload().catch(() => {}), 300);

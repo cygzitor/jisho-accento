@@ -39,11 +39,45 @@ const collator = new Intl.Collator('it');
 /** Prima lettera dell'elenco: a-z, oppure # per cifre e altri simboli. */
 export const initial = key => /^[a-z]/.test(key) ? key[0] : '#';
 /** Filtri dell'elenco. Un'espressione ha più di una parola: «a casa mia», «d'accordo». */
+const pos = re => s => re.test(s.pos);
+/** Tipi di voce dell'elenco: «word» filtra la voce, «sense» i suoi significati. */
 export const KINDS = {
-  tutte: () => true,
-  parole: w => !/[\s']/.test(w.key),
-  espressioni: w => /[\s']/.test(w.key),
+  tutte: { label: 'Tutte' },
+  parole: { label: 'Parole singole', word: w => !/[\s']/.test(w.key) },
+  espressioni: { label: 'Espressioni', word: w => /[\s']/.test(w.key) },
+  nomi: { label: 'Nomi', sense: pos(/^nome/) },
+  verbi: { label: 'Verbi', sense: pos(/^verbo/) },
+  aggettivi: { label: 'Aggettivi', sense: pos(/^aggettivo/) },
+  avverbi: { label: 'Avverbi', sense: pos(/^avverbio/) },
+  saluti: { label: 'Saluti ed esclamazioni', sense: pos(/^interiezione/) },
+  numeri: { label: 'Numeri', sense: pos(/^numerale/) },
+  grammatica: { label: 'Pronomi, particelle e altro', sense: pos(/^(pronome|preposizione|congiunzione|articolo|particella|determinante|ausiliare|contatore)/) },
 };
+
+/** [[argomento, [[gruppo, ["mela", "pesca|2", ...]], ...]], ...] → argomento → gruppo → voce → numero del significato (0 = qualsiasi). */
+export function readTopics(data) {
+  return new Map(data.map(([topic, groups]) => [topic, new Map(groups.map(([group, words]) =>
+    [group, new Map(words.map(w => { const [it, n] = w.split('|'); return [it, +(n ?? 0)]; }))]))]));
+}
+
+/**
+ * La traduzione da mostrare per una voce con i filtri dati, o undefined se la voce non li rispetta.
+ * groups: mappe voce → significato fra cui cercare (assente = nessun filtro per argomento).
+ */
+export function pickTerm(w, terms, { kind = 'tutte', groups, level = 0 } = {}) {
+  const k = KINDS[kind];
+  if (k.word && !k.word(w)) return undefined;
+  for (const g of groups ?? [null]) {
+    if (g && !g.has(w.it)) continue;
+    const n = g?.get(w.it) ?? 0;
+    for (const s of n ? [w.senses[n - 1]] : w.senses) {
+      if (k.sense && !k.sense(s)) continue;
+      const hit = level ? s.terms.find(({ t }) => terms[t].jlpt === level) : s.terms[0];
+      if (hit) return terms[hit.t];
+    }
+  }
+  return undefined;
+}
 
 export function createDictionary(data, verbs = { modelli: [], verbi: {} }) {
   verbs = { ...verbs, sets: verbs.modelli.map(m => new Set(m.split('|'))) };

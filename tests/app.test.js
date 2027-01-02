@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { splitMorae, toRomaji, pitchPattern, accentType, looseRomaji } from '../docs/js/kana.js';
 import { createEngine, buildLabels } from '../docs/js/synth.js';
-import { createDictionary, baseForms, oneEdit, initial, KINDS } from '../docs/js/search.js';
+import { createDictionary, baseForms, oneEdit, initial, KINDS, pickTerm, readTopics } from '../docs/js/search.js';
 import { conjugate } from '../docs/js/conjugate.js';
 import { annotated, furigana } from '../docs/js/furigana.js';
 import { polish, toWav, voiceId, uniqueVoices } from '../docs/js/audio.js';
@@ -152,11 +152,35 @@ test("l'elenco contiene ogni voce una volta sola", () => {
   assert.equal(new Set(list).size, dict.words.length);
   const letters = new Set(list.map(w => initial(w.key)));
   assert.deepEqual([...letters].filter(l => !/^[a-z#]$/.test(l)), []);
-  assert.equal(list.filter(KINDS.parole).length + list.filter(KINDS.espressioni).length, list.length);
+  assert.equal(list.filter(KINDS.parole.word).length + list.filter(KINDS.espressioni.word).length, list.length);
   // Toccando una riga, la ricerca deve mostrare proprio quella voce per prima.
   const sample = list.filter((_, i) => i % 97 === 0);
   const missed = sample.filter(w => dict.search(w.it).words[0]?.it !== w.it).map(w => w.it);
   assert.deepEqual(missed, []);
+});
+
+test('i filtri dell\'elenco: argomenti validi e combinabili con tipo e livello', () => {
+  const data = JSON.parse(read('data/argomenti.json'));
+  const byName = new Map(dict.words.map(w => [w.it, w]));
+  const bad = [];
+  for (const [, groups] of data) for (const [group, words] of groups) {
+    const names = words.map(w => w.split('|')[0]);
+    assert.equal(new Set(names).size, names.length, group);
+    for (const w of words) {
+      const [it, n] = w.split('|');
+      if (!byName.has(it) || (n && !byName.get(it).senses[n - 1])) bad.push(`${group}: ${w}`);
+    }
+  }
+  assert.deepEqual(bad, []);
+  const topics = readTopics(data);
+  const show = (it, f) => pickTerm(byName.get(it), dict.terms, f)?.ja;
+  const fruit = [topics.get('Cibo e bevande').get('Frutta')];
+  const food = [...topics.get('Cibo e bevande').values()];
+  assert.equal(show('pesca', { groups: fruit }), '桃');
+  assert.equal(show('mangiare', { groups: food, kind: 'verbi', level: 5 }), '食べる');
+  assert.equal(show('mela', { groups: food, kind: 'verbi' }), undefined);
+  assert.equal(show('mela', { groups: fruit, level: 1 }), undefined);
+  assert.equal(show('treno', { groups: food }), undefined);
 });
 
 const verb = (ja, reading, pron, accent, cls) => Object.fromEntries(

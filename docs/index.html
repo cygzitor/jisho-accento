@@ -42,7 +42,13 @@
     </div>
     <section id="index" hidden>
       <h2>Elenco di parole ed espressioni</h2>
-      <div id="kinds" class="seg" role="group" aria-label="Tipo di voce"></div>
+      <div class="filters">
+        <label>Argomento <select id="topic"></select></label>
+        <label>Tipo di parola <select id="kind"></select></label>
+        <label>Livello JLPT <select id="level"></select></label>
+        <button type="button" id="reset" hidden>Azzera i filtri</button>
+      </div>
+      <div id="groups" class="letters seg" role="group" aria-label="Gruppo"></div>
       <div id="letters" class="letters" role="group" aria-label="Lettera iniziale"></div>
       <div id="prefixes" class="letters small" role="group" aria-label="Prime due lettere"></div>
       <p id="count" role="status"></p>

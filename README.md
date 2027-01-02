@@ -34,6 +34,7 @@ Per pubblicarlo su GitHub Pages: Settings → Pages → Deploy from a branch, ca
 | `tools/build_data.py` | genera `docs/data/dizionario.json` |
 | `tools/integrazioni.json` | voci corrette o aggiunte a mano: sostituiscono quelle importate |
 | `tools/info_parole.py`, `tools/jlpt_base.json` | livello JLPT, registro, classe del verbo |
+| `docs/data/argomenti.json` | argomenti dell’elenco, scelti a mano (da un’IA): `[[argomento, [[gruppo, ["mela", "pesca\|2"]]]]]`; il numero dopo la barra è il significato da mostrare |
 | `docs/data/uso.json` | spiegazioni «Quale scegliere?», scritte a mano (da un’IA): `parola: {intro, uso: [[giapponese, spiegazione]]}`, oppure il nome di un’altra voce |
 | `tools/verbi_italiani.py` | genera `docs/data/verbi.json` |
 | `tools/esempi.py` | genera `docs/data/esempi.json` |
