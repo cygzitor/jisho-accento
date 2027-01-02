@@ -263,10 +263,14 @@ function renderIndex() {
 
 function render() {
   if (!dict) return;
-  const q = $('q').value.trim(), favs = !q && location.hash === '#preferiti';
-  const index = !q && location.hash === '#elenco';
+  if (!dict) return;
+  const q = here.q, favs = !q && here.page === '#preferiti';
+  const index = !q && here.page === '#elenco';
   $('clear').hidden = !$('q').value;
   document.body.classList.toggle('searching', !!q || favs || index);
+  const back = q && backLabel(here.from);
+  $('back').hidden = !back;
+  $('back').textContent = back ? `← ${back}` : '';
   $('index').hidden = !index;
   $('results').classList.toggle('rows', index);
   if (index) return renderIndex();
@@ -301,10 +305,81 @@ function remember() {
   chips();
 }
 
+// ---------- Navigazione ----------
+
+/** Dove siamo: {page, q, from: {page, q}} più, per tornarci, {y, shown, open, browse}. Ogni pagina è una voce della cronologia. */
+let here = readHash();
+let saving;
+
+function readHash() {
+  const [, q] = location.hash.match(/^#cerca=(.*)/) ?? [];
+  if (q === undefined) return { page: location.hash || '#inizio', q: '' };
+  try { return { page: '#inizio', q: decodeURIComponent(q).trim(), done: true }; } catch { return { page: '#inizio', q: '' }; }
+}
+
+const backLabel = from => !from ? '' : from.q ? `Torna a «${from.q}»`
+  : { '#elenco': 'Torna all’elenco', '#preferiti': 'Torna ai preferiti' }[from.page] ?? '';
+
+/** Safari rifiuta troppi cambi di cronologia in pochi secondi: in quel caso si naviga lo stesso. */
+function put(method) {
+  try { history[method](here, '', here.q ? `#cerca=${encodeURIComponent(here.q)}` : here.page); } catch (e) { console.warn(e); }
+}
+
+const mainTop = () => document.querySelector('main').offsetTop; // l'intestazione cambia altezza con le parole recenti
+const openables = () => [...$('results').querySelectorAll('details')];
+
+/** Annota nella cronologia il punto esatto della pagina. */
+function savePlace() {
+  clearTimeout(saving);
+  if (!dict) return;
+  Object.assign(here, {
+    y: scrollY && scrollY - mainTop(), shown, browse: { ...browse },
+    open: openables().flatMap((d, i) => d.open ? [i] : []),
+  });
+  put('replaceState');
+}
+const savePlaceSoon = () => { clearTimeout(saving); saving = setTimeout(savePlace, 250); };
+
+/** Ridisegna la pagina com'era quando la si è lasciata. */
+function restore() {
+  clearTimeout(saving);
+  $('q').value = here.q;
+  Object.assign(browse, here.browse);
+  render();
+  if (!dict) return;
+  while (shown < (here.shown ?? 0) && shown < view.length) showMore();
+  const all = openables();
+  for (const i of here.open ?? []) if (all[i]) { all[i].open = true; fill(all[i]); }
+  document.querySelectorAll('#index .letters [aria-pressed=true]').forEach(b => { b.parentElement.scrollLeft = b.offsetLeft - 60; });
+  if (here.y === undefined && here.page === '#guida' && !here.q) $('guida').scrollIntoView();
+  else scrollTo(0, here.y ? here.y + mainTop() : 0);
+}
+
+/** Apre un'altra pagina, da cui si può tornare indietro. */
+function go(page, q = '', done = true) {
+  savePlace();
+  if (q !== here.q || page !== here.page) {
+    here = { page, q, done, from: { page: here.page, q: here.q } };
+    put('pushState');
+  }
+}
+
 function search(q) {
+  clearTimeout(timer);
   $('q').value = q;
+  go(here.page, q);
   render(); remember();
   scrollTo(0, 0);
+}
+
+/** Mentre si scrive, le lettere della stessa ricerca non riempiono la cronologia. */
+function typed() {
+  clearTimeout(timer);
+  const q = $('q').value.trim();
+  if (q === here.q) { $('clear').hidden = !$('q').value; return; }
+  if (!q || !here.q || here.done) go(here.page, q, false);
+  else { here = { page: here.page, q, done: false, from: here.from }; put('replaceState'); }
+  render();
 }
 
 // ---------- Audio ----------
@@ -337,29 +412,35 @@ function fillVoices() {
 // ---------- Eventi ----------
 
 // «toggle» non risale il documento: si ascolta in fase di cattura.
-document.addEventListener('toggle', e => {
-  const d = e.target, t = d.dataset?.fill && dict.terms[d.closest('.term').dataset.term];
+function fill(d) {
+  const t = d.dataset?.fill && dict.terms[d.closest('.term').dataset.term];
   if (!t || !d.open || d.children.length > 1) return;
   d.insertAdjacentHTML('beforeend', d.dataset.fill === 'forms' ? formsHtml(t) : examplesHtml(t));
-}, true);
+}
+document.addEventListener('toggle', e => { fill(e.target); savePlaceSoon(); }, true);
 
 let timer;
-$('q').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(render, 120); });
-$('form').addEventListener('submit', e => { e.preventDefault(); clearTimeout(timer); render(); remember(); $('q').blur(); });
-$('clear').addEventListener('click', () => { $('q').value = ''; render(); $('q').focus(); });
-$('more').addEventListener('click', showMore);
+$('q').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(typed, 120); });
+$('form').addEventListener('submit', e => { e.preventDefault(); typed(); here.done = true; savePlace(); remember(); $('q').blur(); });
+$('clear').addEventListener('click', () => { $('q').value = ''; typed(); scrollTo(0, 0); $('q').focus(); });
+$('more').addEventListener('click', () => { showMore(); savePlaceSoon(); });
+$('back').addEventListener('click', () => history.back());
 $('voice').addEventListener('change', () => store.set('voce', $('voice').value));
-addEventListener('hashchange', render);
+history.scrollRestoration = 'manual';
+addEventListener('popstate', e => { clearTimeout(timer); here = e.state ?? readHash(); restore(); });
+addEventListener('scroll', savePlaceSoon, { passive: true });
+addEventListener('pagehide', savePlace);
 // I link della barra escono dalla ricerca anche quando l'hash non cambia.
 document.querySelector('nav').addEventListener('click', e => {
   const a = e.target.closest('a');
-  if (!a) return;
+  if (!a || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  e.preventDefault();
+  clearTimeout(timer);
   $('q').value = '';
-  setTimeout(() => {
-    render();
-    if (a.hash === '#guida') $('guida').scrollIntoView(); else scrollTo(0, 0);
-  });
-}, true);
+  go(a.hash);
+  render();
+  if (a.hash === '#guida') $('guida').scrollIntoView(); else scrollTo(0, 0);
+});
 addEventListener('keydown', e => {
   if (e.key === '/' && !e.target.closest('input, select')) { e.preventDefault(); $('q').focus(); }
 });
@@ -434,7 +515,10 @@ try {
   indexUsage();
   topics = readTopics(arg ?? []);
   $('status').textContent = '';
-  render();
+  here = history.state ?? here;
+  const q = $('q').value.trim(); // scritto mentre il dizionario si caricava
+  restore();
+  if (q && q !== here.q) { $('q').value = q; typed(); }
   setTimeout(() => preload().catch(() => {}), 300);
 } catch (e) {
   console.error(e);

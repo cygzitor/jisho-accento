@@ -115,6 +115,8 @@ footer p:last-child { margin: 0 }
 .error { color: var(--red); font-size: 15px; align-self: center }
 .synthetic { color: var(--soft); font-size: 14px; align-self: center }
 
+#back { min-height: 44px; margin-bottom: 8px; padding: 0; background: none; border: 0; font-weight: 700; text-decoration: underline; text-underline-offset: 4px; cursor: pointer }
+#back[hidden] { display: none }
 .filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; align-items: end; margin: 14px 0 }
 .filters label { font-size: .85rem; font-weight: 700 }
 .filters label[hidden] { display: none }
